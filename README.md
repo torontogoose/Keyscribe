@@ -8,7 +8,7 @@
 
 Drop in a song. Keyscribe removes the vocals, finds the piano and writes out every note for both hands, with tempo, time signature, key, chord symbols and lyrics. It is made above all for songs with a singer and a piano, and you can correct anything on the sheet afterwards, or write a sheet of your own from a blank page.
 
-[![Download](https://img.shields.io/github/v/release/jasonpantoronto/Keyscribe?label=download&color=e8c372)](https://github.com/jasonpantoronto/Keyscribe/releases/latest)
+[![Download](https://img.shields.io/github/v/release/torontogoose/Keyscribe?label=download&color=e8c372)](https://github.com/torontogoose/Keyscribe/releases/latest)
 ![Windows 11](https://img.shields.io/badge/Windows-11-0078D4)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
@@ -42,7 +42,7 @@ Drop in a song. Keyscribe removes the vocals, finds the piano and writes out eve
 
 ## Download and install
 
-1. Download **`Keyscribe-Setup-1.4.0.exe`** from the [latest release](https://github.com/jasonpantoronto/Keyscribe/releases/latest).
+1. Download **`Keyscribe-Setup-1.4.0.exe`** from the [latest release](https://github.com/torontogoose/Keyscribe/releases/latest).
 2. Run it and choose where to install. The AI engine is stored in the same folder, so a drive with free space (ideally an SSD) is best.
 3. Start Keyscribe. On first launch it downloads its AI engine (about 7 GB) once, with a progress bar, and checks every file.
 

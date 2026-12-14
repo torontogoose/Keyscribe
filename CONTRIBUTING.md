@@ -4,7 +4,7 @@ Thanks for your interest in Keyscribe! Bug reports, transcription problems and p
 
 ## Reporting a problem
 
-Open an [issue](https://github.com/jasonpantoronto/Keyscribe/issues/new/choose) and include:
+Open an [issue](https://github.com/torontogoose/Keyscribe/issues/new/choose) and include:
 
 - the Keyscribe version (**Settings → About**) and the accuracy setting you used;
 - your GPU, or "none", as shown under **Settings → Processor**;

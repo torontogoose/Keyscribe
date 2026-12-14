@@ -23,7 +23,7 @@ sudo apt install python3.12 python3.12-venv nsis gcc-mingw-w64-x86-64 binutils-m
 ## Build
 
 ```bash
-git clone https://github.com/jasonpantoronto/Keyscribe.git
+git clone https://github.com/torontogoose/Keyscribe.git
 cd Keyscribe
 python3.12 -m venv .venv
 .venv/bin/python build/build.py

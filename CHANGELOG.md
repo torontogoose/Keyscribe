@@ -101,6 +101,6 @@ All notable changes to Keyscribe are listed here. Versions follow [Semantic Vers
 - **Library** of saved sheets, light and dark themes, and Song/Piano playback.
 - **Windows installer.** You choose the install folder, and the AI engine downloads once, with GPU detection (CUDA 12.8 / 12.6) and a CPU fallback.
 
-[1.4.0]: https://github.com/jasonpantoronto/Keyscribe/releases/tag/v1.4.0
-[1.3.0]: https://github.com/jasonpantoronto/Keyscribe/releases/tag/v1.3.0
-[1.2.0]: https://github.com/jasonpantoronto/Keyscribe/releases/tag/v1.2.0
+[1.4.0]: https://github.com/torontogoose/Keyscribe/releases/tag/v1.4.0
+[1.3.0]: https://github.com/torontogoose/Keyscribe/releases/tag/v1.3.0
+[1.2.0]: https://github.com/torontogoose/Keyscribe/releases/tag/v1.2.0
