@@ -90,11 +90,15 @@ class JobManager:
             job = self._jobs.get(job_id)
             if not job:
                 return False
-            if job.status == "queued":
+            if job.status == "queued" and job in self._queue:
                 self._queue.remove(job)
                 job.status = "cancelled"
+                job.finished = time.time()
                 if job.project_id:
-                    library.update_project(job.project_id, status="cancelled")
+                    self._set_project_status(job)
+                return True
+            if job.status == "queued":      # just taken from the queue: _run sees the request
+                job.cancel_requested = True
                 return True
             if job.status == "running":
                 job.cancel_requested = True
@@ -184,6 +188,11 @@ class JobManager:
                     log.exception("Job crashed")
                     job.status = "error"
                     job.message = f"Unexpected error: {exc}"
+                    if job.project_id:
+                        try:
+                            self._set_project_status(job)
+                        except Exception:
+                            log.exception("Could not update the project")
                 finally:
                     job.finished = time.time()
                     with self._lock:
@@ -221,14 +230,30 @@ class JobManager:
         env["KEYSCRIBE_HOME"] = str(paths.install_dir())
         return env
 
+    def _set_project_status(self, job: Job):
+        """Show the outcome of a finished job on its project."""
+        status = {"done": "ready", "cancelled": "cancelled"}.get(job.status, "error")
+        has_sheet = (library.project_dir(job.project_id) / "score" / "pages" / "page-1.svg").exists()
+        if job.status != "done" and has_sheet:
+            status = "ready"  # keep showing the previous sheet if an update fails or is cancelled
+        library.update_project(job.project_id, status=status, error=job.message if job.status == "error" else None)
+
     def _run(self, job: Job):
-        job.status = "running"
-        job.started = time.time()
+        flag = self._cancel_flag(job)
+        with self._lock:                    # a cancel request comes before or after this, never in between
+            if flag:
+                flag.unlink(missing_ok=True)
+            if job.cancel_requested:
+                job.status = "cancelled"
+            else:
+                job.status = "running"
+                job.started = time.time()
+        if job.status == "cancelled":
+            if job.project_id:
+                self._set_project_status(job)
+            return
         if job.project_id:
             library.update_project(job.project_id, status="processing", error=None)
-        flag = self._cancel_flag(job)
-        if flag and flag.exists():
-            flag.unlink(missing_ok=True)
         if job.mode == "lyrics":
             job.skipped_weight = 0.0
         cmd = self._worker_cmd(job)
@@ -273,13 +298,7 @@ class JobManager:
             except OSError:
                 pass
         if job.project_id:
-            status = {"done": "ready", "cancelled": "cancelled"}.get(job.status, "error")
-            pdir = library.project_dir(job.project_id)
-            has_sheet = (pdir / "score" / "pages" / "page-1.svg").exists()
-            if job.status != "done" and has_sheet:
-                status = "ready"  # keep showing the previous sheet if an update fails or is cancelled
-            library.update_project(job.project_id, status=status,
-                                   error=job.message if job.status == "error" else None)
+            self._set_project_status(job)
 
     def _handle_event(self, job: Job, ev: dict):
         t = ev.get("type")

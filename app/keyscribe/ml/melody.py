@@ -29,19 +29,26 @@ def track_pitch(vocals: np.ndarray, sr: int, device_pref: str = "auto", progress
         return dict(f0=np.full(n_frames, np.nan), periodicity=np.zeros(n_frames), rms=rms)
     audio = torch.from_numpy(x)[None]
     batch = 2048 if device.type == "cuda" else 512
-    chunk = 16000 * 30
+    chunk = 16000 * 30           # a whole number of 10 ms frames
+    margin = 16000 // 2          # context around each chunk, so nothing changes at the seams
     f0s, pers = [], []
     total = max(1, math.ceil(len(x) / chunk))
     with torch.inference_mode():
         for i in range(total):
-            seg = audio[:, i * chunk:(i + 1) * chunk]
+            a, b = i * chunk, min(len(x), (i + 1) * chunk)
+            lead = min(a, margin)
+            seg = audio[:, a - lead:b + margin]
             if seg.shape[1] < 1024:
                 seg = torch.nn.functional.pad(seg, (0, 1024 - seg.shape[1]))
             f0, per = torchcrepe.predict(seg, 16000, hop_length=160, fmin=60.0, fmax=1100.0, model="full",
                                          decoder=torchcrepe.decode.viterbi, return_periodicity=True,
                                          batch_size=batch, device=device, pad=True)
-            f0s.append(f0[0].cpu().numpy())
-            pers.append(per[0].cpu().numpy())
+            # CREPE returns one frame more than the chunk holds: keep exactly this chunk's frames,
+            # otherwise the contour slips 10 ms later with every chunk
+            k0 = lead // 160
+            k1 = None if i == total - 1 else k0 + chunk // 160
+            f0s.append(f0[0].cpu().numpy()[k0:k1])
+            pers.append(per[0].cpu().numpy()[k0:k1])
             if progress:
                 progress((i + 1) / total)
     f0 = np.concatenate(f0s)[:n_frames]

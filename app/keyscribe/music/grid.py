@@ -197,10 +197,24 @@ def _subdivision(beats: np.ndarray, notes: list[dict]) -> str:
     return "binary"
 
 
+def _every_other(beats: np.ndarray, notes: list[dict], beat_info: dict) -> np.ndarray:
+    """Half the beats: the half that carries the downbeats and the stronger notes."""
+    def z(x):
+        s = x.std()
+        return (x - x.mean()) / s if s > 1e-9 else x * 0
+
+    ev = z(_note_evidence(beats, notes))
+    act = beat_info.get("downbeat_act")
+    if act is not None and len(act):
+        ev = 0.35 * ev + z(_activation_at(np.asarray(act, dtype=float), beat_info.get("fps", 50), beats))
+    return beats[0 if ev[0::2].mean() >= ev[1::2].mean() else 1::2]
+
+
 def build_grid(beat_info: dict, notes: list[dict], duration: float, overrides: dict | None = None) -> Grid:
     """Create the beat grid from tracker output + transcribed notes.
 
-    overrides may contain: bpm (float), time_signature ('3/4'...), bar_offset (int beats).
+    overrides may contain: bpm (float), time_signature ('3/4'...), bar_offset (int beats),
+    tempo_scale (0.5 or 2: half or double the tempo Keyscribe chose by itself).
     """
     overrides = overrides or {}
     raw = np.asarray(beat_info.get("beats", []), dtype=float)
@@ -221,14 +235,18 @@ def build_grid(beat_info: dict, notes: list[dict], duration: float, overrides: d
     bpm = 60.0 / med
     # the signal-processing fallback often locks onto the eighth-note pulse
     limit = 165 if source == "beat_this" else 135
-    if bpm > limit and len(beats) >= 8:
-        # use every other beat; choose the phase with stronger note evidence
-        ev = _note_evidence(beats, notes)
-        phase = 0 if ev[0::2].mean() >= ev[1::2].mean() else 1
-        beats = beats[phase::2]
-    elif bpm < 48:
-        mids = (beats[:-1] + beats[1:]) / 2
-        beats = np.sort(np.concatenate([beats, mids]))
+    octave = -1 if bpm > limit and len(beats) >= 8 else 1 if bpm < 48 else 0
+    # half or double time chosen by the user counts from that automatic tempo and always applies
+    scale = float(overrides.get("tempo_scale") or 1)
+    octave += 1 if scale == 2 else -1 if scale == 0.5 else 0
+    for _ in range(-octave):
+        if len(beats) >= 8:
+            beats = _every_other(beats, notes, beat_info)
+    for _ in range(octave):
+        beats = np.sort(np.concatenate([beats, (beats[:-1] + beats[1:]) / 2]))
+    if octave and scale != 1:
+        # the tracker's bar lengths were counted at the other tempo
+        beat_info = dict(beat_info, downbeats=[], downbeat_act=beat_info.get("downbeat_act") if octave > 0 else None)
 
     beats = extend_beats(beats, min(0.0, t_first), max(duration, t_last))
     med = float(np.median(np.diff(beats)))
@@ -269,6 +287,11 @@ def build_grid(beat_info: dict, notes: list[dict], duration: float, overrides: d
             mode = int(vals[np.argmax(freq)])
             if freq.max() >= 0.5 * len(counts):
                 candidates[mode] = candidates.get(mode, 0.0) + 0.6
+    ts = overrides.get("time_signature")
+    if ts:
+        # the user chose the meter: only look for where its bars start
+        num, den = (int(x) for x in str(ts).split("/"))
+        candidates = {num // 3 if den == 8 and num % 3 == 0 and num > 3 else num: 0.0}
     best = None
     for bpb, prior in candidates.items():
         for phase in range(bpb):
@@ -281,15 +304,10 @@ def build_grid(beat_info: dict, notes: list[dict], duration: float, overrides: d
                 best = (score, bpb, phase)
     _, bpb, phase = best if best else (0, 4, 0)
 
-    ts = overrides.get("time_signature")
     compound = subdivision == "ternary" and bpb in (2, 3, 4)
     if ts:
-        num, den = (int(x) for x in str(ts).split("/"))
         compound = den == 8 and num % 3 == 0 and num > 3
-        new_bpb = num // 3 if compound else num
-        if new_bpb != bpb:
-            phase = phase % new_bpb
-            bpb = new_bpb
+        bpb = num // 3 if compound else num
         ts_num, ts_den = num, den
     elif compound:
         ts_num, ts_den = bpb * 3, 8
