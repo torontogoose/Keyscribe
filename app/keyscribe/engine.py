@@ -102,30 +102,10 @@ EXTRA_MODELS = [
         "size": 913106900,
         "approx": 913_106_900,
     },
-    {
-        "id": "piano_hft",
-        "pack": "high",
-        "name": "Piano · hFT-Transformer",
-        "file": "hft-transformer-maestro-v3.pkl",
-        "url": "https://github.com/sony/hFT-Transformer/releases/download/ismir2023/checkpoint.zip",
-        "archive": {"sha256": "bb3c88758e4802e6b3881ccb6dc7927417fb43f76980df3739ab2bbc418d70c5",
-                    "size": 20540269, "member": "checkpoint/MAESTRO-V3/model_016_003.pkl"},
-        "sha256": "f3a90cf0b82895f9923f3e766bff7e0a4759bc477370f015496ded2ad63e127f",
-        "size": 22136000,
-        "approx": 20_540_269,
-    },
-    {
-        "id": "piano_aria",
-        "pack": "max",
-        "name": "Piano · Aria-AMT",
-        "file": "aria-amt-piano-medium-double-1.0.safetensors",
-        "url": "https://huggingface.co/datasets/loubb/aria-midi/resolve/main/piano-medium-double-1.0.safetensors",
-        "sha256": "089d3129dbe93246aeda55efe668c8a48af08afaf9dd15c64cef0a07c0fb30a4",
-        "size": 446577344,
-        "approx": 446_577_344,
-    },
 ]
 PACKS = ("high", "max")
+# Optional models of earlier versions that nothing uses any more (about 470 MB)
+UNUSED_FILES = ("hft-transformer-maestro-v3.pkl", "aria-amt-piano-medium-double-1.0.safetensors")
 
 
 if os.environ.get("KEYSCRIBE_MODELS_JSON"):  # automated tests replace the model list
@@ -163,6 +143,16 @@ def pack_status(pack: str) -> dict:
     missing = [m for m in models if not model_present(m)]
     return {"ready": not missing, "missing": [m["name"] for m in missing],
             "bytes": int(sum(m["approx"] for m in missing)), "total_bytes": int(sum(m["approx"] for m in models))}
+
+
+def remove_unused_models() -> None:
+    """Delete the downloads of models that Keyscribe has stopped using."""
+    for name in UNUSED_FILES:
+        for f in (paths.models_dir() / name, paths.models_dir() / (name + ".part")):
+            try:
+                f.unlink(missing_ok=True)
+            except OSError as exc:
+                log.warning("Could not remove %s: %s", f.name, exc)
 
 
 def model_present(m: dict) -> bool:

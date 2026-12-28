@@ -34,11 +34,6 @@ AI models and model code
     re-implemented in NumPy/PyTorch and fine-tuned by Keyscribe on the DCML Romantic Piano
     Corpus (CC BY-NC-SA 4.0) and the OpenScore Lieder Corpus (CC0) — the fine-tuned weights
     inherit the non-commercial terms.
-  hFT-Transformer (Toyama et al., Sony, ISMIR 2023) ........... MIT (code);
-    checkpoint CC BY-NC-SA 4.0 (trained on MAESTRO v3) — non-commercial use. High and Maximum.
-  Aria-AMT (Bradshaw & Colton, EleutherAI) .................... Apache-2.0 (code, re-implemented
-    inference); checkpoint published in the aria-midi repository under CC BY-NC-SA 4.0 —
-    non-commercial use. Maximum accuracy only.
   Beat This! (Foscarin, Schlüter & Widmer, ISMIR 2024) ........ MIT (code), CC BY 4.0 (weights)
   Whisper large-v2 (OpenAI) ................................... MIT
   stable-ts (jianfch) ......................................... MIT

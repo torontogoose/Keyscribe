@@ -19,15 +19,13 @@ Keyscribe ships no large model files. On first launch it downloads PyTorch 2.8 a
 | Task | Model | Size | Source | Licence |
 |---|---|---|---|---|
 | Piano isolation | BS-RoFormer SW, six stems (`BS-Rofo-SW-Fixed`) | 699 MB | [Hugging Face](https://huggingface.co/enerjazzer/BS-ROFO-SW-Fixed), with a mirror | None stated; listed elsewhere as CC BY-NC-SA 4.0 |
-| Second opinion on doubtful notes | hFT-Transformer (MAESTRO v3) | 21 MB | [Sony](https://github.com/sony/hFT-Transformer) | Code MIT, checkpoint CC BY-NC-SA 4.0 |
 | Beats | Beat This! `final1`, `final2` | 2 × 85 MB | JKU Linz | CC BY 4.0 |
 
-## Maximum accuracy (about 1.4 GB more)
+## Maximum accuracy (about 0.9 GB more)
 
 | Task | Model | Size | Source | Licence |
 |---|---|---|---|---|
 | Vocal separation (2nd model) | Mel-Band RoFormer, Kim vocal checkpoint | 913 MB | [python-audio-separator](https://github.com/nomadkaraoke/python-audio-separator) | MIT |
-| Third opinion on doubtful notes | Aria-AMT `piano-medium-double-1.0` | 447 MB | [EleutherAI aria-midi](https://huggingface.co/datasets/loubb/aria-midi) | Code Apache-2.0, checkpoint CC BY-NC-SA 4.0 |
 
 ## Built-in sounds
 
@@ -35,15 +33,11 @@ The **Notes** player uses a reduced Salamander Grand Piano by Alexander Holm (CC
 
 ## Implementation notes
 
-- **RoFormer models.** BS-RoFormer, Mel-Band RoFormer, hFT-Transformer, Aria-AMT and the staff GNN have small inference-only implementations in `app/keyscribe/ml/`. Training code and its dependencies are not shipped.
+- **RoFormer models.** BS-RoFormer, Mel-Band RoFormer and the staff GNN have small inference-only implementations in `app/keyscribe/ml/`. Training code and its dependencies are not shipped.
 - **Staff GNN.**
   - The staff GNN is re-implemented twice: once in PyTorch, for fine-tuning, and once in NumPy, for the app. The two agree to within 1e-5.
   - The original checkpoint was fine-tuned with [`tests/finetune_staff_gnn.py`](../tests/finetune_staff_gnn.py). The training data were the DCML Romantic Piano Corpus (CC BY-NC-SA 4.0) and the OpenScore Lieder Corpus (CC0). The number of epochs is chosen on a held-out run that leaves 12 Lieder composers out; the shipped weights (since 1.3) are then trained on every composer.
   - Held-out composers were kept apart for evaluation. See [ACCURACY.md](ACCURACY.md).
-- **Checkpoints not run during development.** The BS-RoFormer SW and Aria-AMT checkpoints could not be downloaded in the development environment.
-  - Their loaders were checked against the published model configurations and parameter counts, and run with random weights.
-  - In the app, both models are guarded at run time:
-    - BS-RoFormer SW stems must add back up to the input. If they don't, Keyscribe falls back to HT-Demucs.
-    - Aria-AMT can only move Transkun's own certainty about a note up or down a little, and Keyscribe leaves it out entirely when it disagrees strongly with Transkun.
-  - A broken download therefore can't make a sheet worse.
+- **BS-RoFormer SW is guarded at run time.** Its stems must add back up to the input and its piano must resemble the one HT-Demucs finds. If not, Keyscribe uses HT-Demucs, so a broken download can't make a sheet worse.
+- **Models of earlier versions.** Until 1.4, High and Maximum also used hFT-Transformer and Aria-AMT. They are no longer used ([ACCURACY.md](ACCURACY.md#piano-notes) says why), and Keyscribe deletes their files when it starts.
 - **Missing models.** If an optional model is missing or fails to load, the run continues without it, and the app shows a note saying so.

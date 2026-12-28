@@ -34,7 +34,7 @@ dl/dcml/                DCML Romantic Piano Corpus (git clone of DCMLab/romantic
 dl/svsep_src/           CPJKU/piano_svsep (pretrained staff GNN checkpoint)
 dl/voice/               two LibriSpeech utterances (speech for vocal-removal tests and the sung benchmark voice)
 models/, models_test/   real model files, named as in app/keyscribe/engine.py
-models_extra/           hFT-Transformer and Mel-Band RoFormer checkpoints
+models_extra/           Mel-Band RoFormer checkpoint
 ```
 
 Generate the test pieces first. There are seven: five excerpts of public-domain pieces from the music21 corpus (Joplin, Clara Schumann, Chopin) and two written for the tests, all rendered with FluidSynth:
@@ -57,13 +57,13 @@ python tests/make_testdata.py && python tests/make_bench.py
 | `test_meter.py` | Pulse and time signature when the beat tracker follows the 8th notes of 6/8 or the half notes of 4/4. | nothing |
 | `test_melody_timing.py` | The sung pitch stays in time with a long recording. | nothing |
 | `test_jobs.py` | The job queue: cancelling, crashing and updating never leave a project in the wrong state. | nothing |
-| `test_quality_models.py` | The accuracy-setting parts: safe hFT checkpoint loading (a malicious pickle must be rejected without running), hFT decoding, weighing notes, averaging beat trackers, and the plan for each setting. | nothing |
-| `test_aria.py` | Aria-AMT tokenizer, window stitching, cached decoding and strict loading of the published checkpoint format. | `testdata/gt` |
+| `test_quality_models.py` | The accuracy-setting parts: averaging beat trackers, the plan for each setting, and cleaning up models that are no longer used. | nothing |
+| `test_piano_reader.py` | The note reader writes exactly the notes of Transkun's own at level 0, and more or fewer at other levels. | `testdata/gt` |
 | `test_sw_isolation.py` | BS-RoFormer SW six-stem plumbing, the stem sanity check, and the fallback to a mirror. | nothing |
 | `test_synth.py` | The Notes player. The rendered sheet is transcribed back with Transkun (F1 > 0.99, correct timing). It also checks the cache and that pedal and re-strike work. | `testdata/gt` |
 | `test_engine_setup.py` | The first-run engine installer, end to end, against a local fake download server. It covers cancel, resuming an interrupted download, checksum errors, PyTorch version fallback, the High and Maximum model packs, and archive extraction. | nothing |
 | `test_server_api.py` | The HTTP API, including a real transcription through the worker process. | `testdata/clips`, `models_test` |
-| `test_max_pipeline.py` | The full pipeline at Maximum on a 12-second clip with vocals. Real separation and transcription weights are used where available. Aria-AMT gets random weights, and the agreement guard must reject it. | `models_max` and the files it lists |
+| `test_max_pipeline.py` | The full pipeline at Maximum on a 12-second clip with vocals. Real separation and transcription weights are used where available. The six-stem model gets random weights, and its sanity check must reject it. | `models_max` and the files it lists |
 | `dllcheck.py build/stage/Keyscribe` | Static check of the built installer folder: every native module's DLL imports can be resolved. | `build/stage` |
 
 ## UI tests
@@ -89,7 +89,7 @@ Benchmarks print tables rather than pass or fail. [ACCURACY.md](ACCURACY.md) has
 
 | Script | Measures |
 |---|---|
-| `make_realbench.py` then `bench_piano.py run` and `bench_piano.py score` | Note precision, recall and F1 of the Fast, High and Maximum settings on real concert recordings, as they are and under three worse conditions. `--data synth` uses the rendered pieces instead; `--conds`, `--pieces`, `--settings` and `--seconds` run a part of it |
+| `make_realbench.py` then `bench_piano.py run` and `bench_piano.py score` | Note precision, recall and F1 on real concert recordings, as they are and under three worse conditions, for how sure Transkun must be of a note (`--levels`). `--data synth` uses the rendered pieces instead; `--conds`, `--pieces` and `--seconds` run a part of it |
 | `bench_meter.py make`, `beats`, then `score` | Time signature and bar lines on 168 songs from the OpenScore Lieder corpus, rendered and heard by the real beat tracker |
 | `bench_rhythm.py` | Rhythm reading on (n)ASAP: how many notes start at the place in the beat where the printed score has them, compared over 72 performances |
 | `bench_separation.py` | Vocal SDR and the transcription F1 left after removing a voice, for each separation setting |

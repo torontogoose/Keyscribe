@@ -1,13 +1,15 @@
 """Accuracy settings: which models and how many passes each stage of the pipeline uses.
 
 Fast     one model per task (the original pipeline).
-High     the piano is isolated with BS-RoFormer SW (six stems; checked against HT-Demucs), three
-         Beat This! models are averaged, Transkun averages three ways of listening (as recorded,
-         a semitone up, a semitone down), and hFT-Transformer helps with doubtful notes. Extra
-         download ~890 MB.
-Maximum  High with a fourth way of listening, plus a second vocal-separation model (Mel-Band
-         RoFormer, averaged with BS-RoFormer, denser windows) and the ~110M-parameter Aria-AMT as
-         another opinion on doubtful notes. ~1.4 GB more.
+High     a piano in a band is isolated with BS-RoFormer SW (six stems; checked against HT-Demucs) and
+         read three times, keeping the notes all three passes found; three Beat This! models are
+         averaged. Extra download ~870 MB.
+Maximum  High plus a second vocal-separation model (Mel-Band RoFormer, averaged with BS-RoFormer)
+         and denser windows. ~0.9 GB more.
+
+A piano on its own is read once at every setting. Until 1.4, High and Maximum let several passes and
+other models vote there too; on real recordings that lost more right notes than it removed wrong
+ones, and averaging the passes was no better than one pass either (docs/ACCURACY.md).
 """
 from __future__ import annotations
 
@@ -16,23 +18,23 @@ from . import engine
 PRESETS = ("fast", "high", "max")
 LABELS = {"fast": "Fast", "high": "High", "max": "Maximum"}
 
-# Ways of listening that Transkun averages (ml/piano.py). High uses the first three, Maximum all.
-TRANSKUN_VIEWS = ({}, {"semitones": 1}, {"semitones": -1}, {"frame": 0.5})
-
-# How sure Transkun must be of a note. Averaging several views makes real notes and mistakes
-# easier to tell apart, so the more views, the lower it can go.
-FAST_LEVEL, HIGH_LEVEL, MAX_LEVEL = -0.5, -1.25, -1.5
-# the levels it reads at when other models help to decide; they reach above and below the above
-LEVELS = (0.0, -0.5, -1.0, -1.5, -2.0, -2.5)
+# How the notes are read (ml/piano.py): the level of certainty a note needs (0 is Transkun's own
+# judgement), and the shifts in seconds of the passes that must all find it. Transkun is too careful
+# on a recording that is all piano, and too easily fooled by what is left of a band. What it takes
+# for a note there often disappears when its 16-second windows are cut elsewhere; a real note stays.
+PIANO_READING = {"level": -0.5, "shifts": (0.0,)}
+BAND_READING = {"fast": {"level": 0.5, "shifts": (0.0,)},
+                "high": {"level": 0.0, "shifts": (0.0, 2.75, 5.3)},
+                "max": {"level": 0.0, "shifts": (0.0, 2.75, 5.3)}}
 
 # relative time each stage takes, per setting (for the progress bar)
 STAGE_WEIGHTS = {
     "fast": {"prepare": .03, "vocals": .22, "piano": .12, "transcribe": .20, "rhythm": .05, "melody": .06,
              "lyrics": .22, "engrave": .10},
-    "high": {"prepare": .01, "vocals": .17, "piano": .20, "transcribe": .29, "rhythm": .05, "melody": .04,
-             "lyrics": .20, "engrave": .04},
-    "max": {"prepare": .01, "vocals": .26, "piano": .14, "transcribe": .41, "rhythm": .03, "melody": .02,
-            "lyrics": .11, "engrave": .02},
+    "high": {"prepare": .01, "vocals": .22, "piano": .25, "transcribe": .10, "rhythm": .06, "melody": .05,
+             "lyrics": .26, "engrave": .05},
+    "max": {"prepare": .02, "vocals": .41, "piano": .22, "transcribe": .08, "rhythm": .05, "melody": .03,
+            "lyrics": .16, "engrave": .03},
 }
 
 
@@ -54,27 +56,18 @@ def plan(requested: str | None, gpu: dict | None = None) -> dict:
         "vocal_models": ["bs"],
         "vocal_overlap": 2,
         "demucs_shifts": 1,
-        "transkun_views": 1,
-        "level": FAST_LEVEL,
-        "hft": False,
-        "aria": False,
         "beat_models": ["beats"],
         "sw": False,
+        "band_reading": BAND_READING[preset],
         "notes": [],
     }
     if preset in ("high", "max"):
         p["demucs_shifts"] = 2
-        p["transkun_views"] = 3
-        p["level"] = HIGH_LEVEL
         p["beat_models"] += [m for m in ("beats1", "beats2") if engine.model_ready(m)]
     missing = []
     if preset in ("high", "max"):
         if len(p["beat_models"]) < 3:
             missing.append("extra Beat This! models")
-        if engine.model_ready("piano_hft"):
-            p["hft"] = True
-        else:
-            missing.append("hFT-Transformer")
         if engine.model_ready("stems_sw"):
             p["sw"] = True
         else:
@@ -82,16 +75,10 @@ def plan(requested: str | None, gpu: dict | None = None) -> dict:
     if preset == "max":
         p["vocal_overlap"] = 4
         p["demucs_shifts"] = 3
-        p["transkun_views"] = 4
-        p["level"] = MAX_LEVEL
         if engine.model_ready("vocals_mel"):
             p["vocal_models"].append("mel")
         else:
             missing.append("Mel-Band RoFormer")
-        if engine.model_ready("piano_aria"):
-            p["aria"] = True
-        else:
-            missing.append("Aria-AMT")
     if missing:
         p["notes"].append("Not downloaded yet, so skipped: " + ", ".join(missing) + ".")
     return p
@@ -100,14 +87,9 @@ def plan(requested: str | None, gpu: dict | None = None) -> dict:
 def describe(p: dict) -> list[str]:
     """Human-readable list of what was used (shown under "Analysis" in the app)."""
     vocal = " + ".join({"bs": "BS-RoFormer", "mel": "Mel-Band RoFormer"}[m] for m in p["vocal_models"])
-    piano = ["Transkun" + (f" ×{p['transkun_views']}" if p["transkun_views"] > 1 else "")]
-    if p.get("hft"):
-        piano.append("hFT-Transformer")
-    if p.get("aria"):
-        piano.append("Aria-AMT")
     beats = "Beat This!" + (f" ×{len(p['beat_models'])}" if len(p["beat_models"]) > 1 else "")
     out = [f"Vocals: {vocal}"]
     iso = p.get("piano_iso")
     if iso:
         out.append("Piano isolation: " + ("BS-RoFormer SW" if iso == "sw" else "HT-Demucs"))
-    return out + [f"Piano: {' + '.join(piano)}", f"Beats: {beats}"]
+    return out + ["Piano: Transkun", f"Beats: {beats}"]

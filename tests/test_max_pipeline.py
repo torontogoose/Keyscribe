@@ -1,9 +1,8 @@
 """End-to-end run of the full pipeline at Maximum accuracy on a short clip (CPU).
 
-Real weights: BS-RoFormer, Mel-Band RoFormer (Kim), hFT-Transformer, Transkun.
-Placeholder weights: Aria-AMT (random, in the exact published file format), Beat This! (random),
-HT-Demucs (random), Whisper (tiny, random). With random weights Aria-AMT must be caught by the
-agreement guard and left out of the vote, with a warning.
+Real weights: BS-RoFormer, Mel-Band RoFormer (Kim), Transkun.
+Placeholder weights: BS-RoFormer SW (random), Beat This! (random), HT-Demucs (random), Whisper (tiny,
+random). The random six-stem model must be caught by its sanity check.
 """
 from devpaths import DEV, REPO, TMP  # noqa: E402,F401  (development data location)
 import json
@@ -24,7 +23,6 @@ links = {
     'beat_this-final2.ckpt': f'{TMP}/beat_this_random.ckpt',
     'whisper-large-v2.pt': f'{DEV}/models/whisper-tiny-random.pt',
     'vocals_mel_band_roformer.ckpt': f'{DEV}/models_extra/melband/vocals_mel_band_roformer.ckpt',
-    'hft-transformer-maestro-v3.pkl': f'{DEV}/models_extra/checkpoint/MAESTRO-V3/model_016_003.pkl',
 }
 for name, target in links.items():
     if not (MODELS / name).exists():
@@ -57,18 +55,6 @@ if not sw_file.exists():
 
     torch.manual_seed(1)
     torch.save(BSRoformer(**SW_CONFIG).state_dict(), sw_file)
-
-aria_file = MODELS / 'aria-amt-piano-medium-double-1.0.safetensors'
-if not aria_file.exists():
-    import torch
-    from safetensors.torch import save_file
-
-    from keyscribe.ml.aria_model import AmtEncoderDecoder, ModelConfig
-
-    torch.manual_seed(0)
-    m = AmtEncoderDecoder(ModelConfig())
-    save_file({'_orig_mod.' + k: v.contiguous() for k, v in m.state_dict().items()}, str(aria_file),
-              metadata={'format': 'pt'})
 
 from keyscribe import engine, library, quality  # noqa: E402
 from keyscribe.audio_io import load_audio, save_audio  # noqa: E402
@@ -125,9 +111,7 @@ expect(info.get('stage_weights') == quality.STAGE_WEIGHTS['max'], 'stage weights
 expect(q.get('preset') == 'max' and 'Mel-Band RoFormer' in q['models'][0], f"both vocal models used: {q.get('models')}")
 expect(any('Beat This! ×3' in m for m in q['models']), 'three beat models averaged')
 notes = read_json(pdir / 'data' / 'notes.json', {})
-expect(notes.get('models', [])[:2] == ['transkun', 'hft'], f"Transkun + hFT voted: {notes.get('models')}")
-expect('aria' not in notes.get('models', []) and any('Aria-AMT' in w for w in warn),
-       'random-weight Aria-AMT is caught by the agreement guard')
+expect(notes.get('models') == ['transkun'], f"notes from Transkun: {notes.get('models')}")
 stages = [e['stage'] for e in rep.events if e['type'] == 'stage']
 expect(stages[:4] == ['prepare', 'vocals', 'piano', 'transcribe'] and stages[-1] == 'engrave', f'stages {stages}')
 src_used = (a.get('piano_source') or {}).get('source')

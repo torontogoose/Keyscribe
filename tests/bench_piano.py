@@ -1,11 +1,14 @@
-"""Piano transcription accuracy of the Fast, High and Maximum settings.
+"""Piano transcription accuracy.
 
-    python tests/bench_piano.py run [--data real|synth] [--settings fast,high] [--conds phone,band]
+    python tests/bench_piano.py run [--data real|synth] [--levels 0,-0.5] [--conds phone,band]
                                     [--pieces test10,test11] [--seconds 32]      (slow, cached)
     python tests/bench_piano.py score [the same options]
 
 real: MAESTRO recordings (tests/make_realbench.py). synth: rendered pieces (tests/make_bench.py).
-``run`` calls the app's own transcribe_piano on audio that is already just piano (no separation).
+``run`` calls the app's own transcribe_piano on audio that is already just piano (no separation). The
+levels are how sure Transkun must be of a note (keyscribe/quality.py); "fast" and "high" are what the
+app does at that setting: BAND_READING where other instruments are left in the recording,
+PIANO_READING otherwise.
 """
 import argparse
 import json
@@ -68,18 +71,15 @@ class Data:
         return [n for n in notes if 0.1 < n["start"] < (self.seconds or 50.0) - 0.3]
 
 
-def settings_for(name):
-    """The app's plan with the models the development folder has (hFT-Transformer)."""
-    from keyscribe import engine, quality
+def reading(name, cond):
+    from keyscribe import quality
 
-    hft = DEV / "models_extra" / "checkpoint" / "MAESTRO-V3" / "model_016_003.pkl"
-    find = engine.model_path
-    engine.model_path = lambda m: hft if m == "piano_hft" else find(m)
-    engine.model_ready = lambda m: m == "piano_hft" and hft.exists()
-    return quality.plan(name)
+    if name not in quality.BAND_READING:
+        return {"level": float(name), "shifts": (0.0,)}
+    return quality.BAND_READING[name] if cond in ("band", "bleed", "heavy") else quality.PIANO_READING
 
 
-def run(data, settings, conds, pieces):
+def run(data, levels, conds, pieces):
     from keyscribe.pipeline import transcribe_piano
     from keyscribe.progress import Reporter
 
@@ -88,24 +88,23 @@ def run(data, settings, conds, pieces):
             if ev.get("type") == "warning":
                 print("warning:", ev["message"], flush=True)
 
-    for name in settings:
-        qp = settings_for(name)
+    for name in levels:
         for cond in conds:
             for piece in pieces:
                 out = CACHE / data.kind / name / f"{piece}_{cond}.json"
                 if out.exists():
                     continue
                 t = time.time()
-                notes, pedals, used, _ = transcribe_piano(data.audio(piece, cond), qp, "cpu", Quiet())
+                notes, _, _ = transcribe_piano(data.audio(piece, cond), reading(name, cond), "cpu", Quiet())
                 out.parent.mkdir(parents=True, exist_ok=True)
                 out.write_text(json.dumps(notes))
-                print(name, piece, cond, len(notes), "+".join(used), f"{time.time() - t:.0f} s", flush=True)
+                print(name, piece, cond, len(notes), f"{time.time() - t:.0f} s", flush=True)
 
 
-def score(data, settings, conds, pieces):
+def score(data, levels, conds, pieces):
     print(f"{'':8s}" + "".join(f"{c:>25s}" for c in conds) + f"{'all':>25s}")
     print(f"{'':8s}" + f"{'P    R    F  F+end':>25s}" * (len(conds) + 1))
-    for name in settings:
+    for name in levels:
         rows, line = [], f"{name:8s}"
         for cond in conds:
             files = [(p, CACHE / data.kind / name / f"{p}_{cond}.json") for p in pieces]
@@ -122,13 +121,13 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd", choices=["run", "score"])
     ap.add_argument("--data", choices=["real", "synth"], default="real")
-    ap.add_argument("--settings", default="fast,high,max")
+    ap.add_argument("--levels", default="fast,high")
     ap.add_argument("--conds", default="")
     ap.add_argument("--pieces", default="")
     ap.add_argument("--seconds", type=float, default=0)
     a = ap.parse_args()
     data = Data(a.data, a.seconds)
-    args = (data, a.settings.split(","), (a.conds or CONDS[a.data]).split(","),
+    args = (data, a.levels.split(","), (a.conds or CONDS[a.data]).split(","),
             a.pieces.split(",") if a.pieces else data.pieces())
     (run if a.cmd == "run" else score)(*args)
 

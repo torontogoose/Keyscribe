@@ -19,7 +19,6 @@ sys.path.insert(0, str(REPO / 'app'))
 BENCH = Path(f'{DEV}/testdata/vpbench')
 CACHE = Path(f'{DEV}/bench_cache/vp')
 MODELS = Path(f'{DEV}/models')
-HFT = Path(f'{DEV}/models_extra/checkpoint/MAESTRO-V3/model_016_003.pkl')
 SR = 44100
 PARTIAL = 0.6
 
@@ -71,7 +70,7 @@ def prepare(names):
 def prepare_one(names):
     from keyscribe.ml.separation import VocalSeparator
     from keyscribe.ml.piano import PianoTranscriber
-    from keyscribe.quality import HIGH_LEVEL, LEVELS, TRANSKUN_VIEWS
+    from keyscribe.quality import PIANO_READING
 
     for name in names:
         d = CACHE / name
@@ -95,25 +94,8 @@ def prepare_one(names):
                 if src == 'partial':   # the voice turned down by 8 dB instead of removed
                     return load(BENCH / name / 'mix.wav') - PARTIAL * load(d / 'vocals.flac')
                 return load(path)
-            cached(name, f'tk_{src}', lambda: dict(zip(('notes', 'pedals'), tr.transcribe(sig(), SR))))
+            cached(name, f'tk_{src}', lambda: dict(zip(('notes', 'pedals'), tr.transcribe(sig(), SR, level=0.0 if src == 'mix' else PIANO_READING["level"]))))
     tr.close()
-    if HFT.exists():
-        from keyscribe.ml.hft import HFTTranscriber
-
-        from keyscribe.ml.ensemble import weigh
-
-        h = HFTTranscriber(HFT, 'cpu')
-        tr = PianoTranscriber('cpu')
-
-        def high(name):
-            x = load(CACHE / name / 'accomp.flac')
-            read = tr.transcribe(x, SR, views=TRANSKUN_VIEWS[:3], levels=LEVELS)
-            return weigh({lv: n for lv, (n, _) in zip(LEVELS, read)}, HIGH_LEVEL, h.listen(x, SR)[1:])
-
-        for name in names:
-            cached(name, 'high_accomp', lambda: high(name))
-        tr.close()
-        h.close()
     from keyscribe.ml.melody import track_pitch
 
     for name in names:
@@ -180,11 +162,6 @@ def mix_only(name):
     return get(name, 'tk_mix')['notes']
 
 
-@method
-def high(name):
-    return get(name, 'high_accomp')
-
-
 _EV = {}
 
 
@@ -206,14 +183,6 @@ def fused(name):
     from keyscribe.ml.fusion import fuse
 
     return fuse(fast(name), mix_only(name), pitch_track(name)['f0'], evidence(name, 'mix'), FUSE_PARAMS,
-                ev_acc=evidence(name, 'accomp'))
-
-
-@method
-def high_fused(name):
-    from keyscribe.ml.fusion import fuse
-
-    return fuse(high(name), mix_only(name), pitch_track(name)['f0'], evidence(name, 'mix'), FUSE_PARAMS,
                 ev_acc=evidence(name, 'accomp'))
 
 

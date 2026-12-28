@@ -9,7 +9,7 @@ Treat the numbers as a comparison between settings, not as a promise for every s
 **Test set.** Until 1.4 the benchmark was seven pieces played by a synthesizer. Every setting scored over 99% on most of it, so it could no longer show what was better. Since 1.5 the benchmark is real concert recordings from [MAESTRO v3](https://magenta.tensorflow.org/datasets/maestro), made on a piano that logged every key (`tests/make_realbench.py`):
 
 - ten clips from its validation split were used to choose settings;
-- sixteen clips from its test split were kept aside and used only for the table below.
+- sixteen clips from its test split were kept aside: ten for the table below, and six more to confirm the one choice the ten had influenced (see "band").
 
 The transcription models were trained on MAESTRO's training split, so the clean recordings are the easiest case they can meet. The other conditions are not:
 
@@ -29,15 +29,15 @@ The transcription models were trained on MAESTRO's training split, so the clean 
 
 **How notes are decided since 1.5**
 
-- Until 1.4, High and Maximum ran Transkun several times on slightly shifted copies of the recording and kept the notes every pass had found. That threw away what each pass was unsure about, and shifted copies make mostly the same mistakes.
-- Now Transkun listens to versions that really sound different to it (a semitone up, a semitone down, half a frame later). The scores it gives to every possible note are averaged, and notes are decided once, on the averages (`ml/piano.py`).
-- The best place to draw the line was not where the model draws it by itself: it is too cautious on anything but a clean recording. Each setting has its own level (`quality.py`).
-@@OTHERS@@
-- hFT-Transformer no longer sets note ends. On synthetic pieces its ends were better, which is why 1.2 introduced it. On real recordings they were worse: with the 1.4 rule 55% of the notes ended at the right time, with Transkun's own ends 68 to 69%.
+- **A piano on its own** (solo, or with a singer who has been removed) is read once by Transkun, at every setting. Transkun is a little too careful by itself, so doubtful notes are kept from a slightly lower certainty than it uses on its own (`PIANO_READING` in `quality.py`).
+- **A piano pulled out of a band** needs the opposite: what is left of the other instruments looks like notes. Fast asks for a little more certainty. High and Maximum read the recording three times, with the 16-second windows of the network cut at other places, and keep the notes all three found.
+- 1.4 did the second at High and Maximum for every recording. That helped with a band and hurt everywhere else: a solo recording lost more right notes than wrong ones.
+- **Note lengths always come from Transkun.** hFT-Transformer set them at High and Maximum since 1.2, because its ends were better on synthesized pieces. On real recordings they were right for 55% of the notes, Transkun's own for 68 to 69%.
 
 **Tested and not used**
 
-@@REJECTED@@
+- **Averaging instead of voting.** Transkun's scores for every possible note, averaged over the recording as it is, a semitone up and a semitone down, or over shifted copies, and decided once: no better than one pass (96.6 to 96.9 against 96.9 to 97.0 on the tuning clips).
+- **Second opinions from other models.** hFT-Transformer, Aria-AMT and the noise-robust model of [Edwards et al.](https://arxiv.org/abs/2402.01424) were allowed to move Transkun's certainty about doubtful notes. The gain was 0.1 points at most. hFT-Transformer and Aria-AMT are therefore gone from Keyscribe, which also makes High and Maximum faster and about half a gigabyte smaller.
 
 ## Rhythm
 
@@ -70,7 +70,7 @@ The biggest mistakes of 1.4 came from the pulse, not the meter. The tracker ofte
 
 ## Voice and piano
 
-The numbers in this section were measured with 1.3 and 1.4.
+The numbers in this section were measured with 1.3 and 1.4, when High still used hFT-Transformer.
 
 Keyscribe is made above all for songs with one singer and a piano, so 1.3 added a benchmark for exactly that (`tests/make_vpbench.py`, `tests/bench_vp.py`).
 
@@ -198,7 +198,7 @@ The transcription models were trained on well-tuned concert grands. A home piano
 - **Given the freedom to add notes, the loop explains the piano with them.** This is the overfitting the idea invites. The audio always contains something the synthesizer did not produce, and some note always explains a little of it: to win back half of the few missed notes, the loop would add hundreds to tens of thousands of wrong ones.
 - **A better synthesizer would not change this.** The rows with the synthesizer's own piano are the limit of what a better synthesizer could reach, and the moves fail there too.
 
-**What does carry information** is agreement between independent passes of the transcriber. In the same test, "how many of six passes found this note" separated true from false notes with an AUC of 0.95 to 1.00, against 0.73 to 0.94 for the fitted loudness. That is what the High and Maximum settings build on. The audio itself is only asked narrow questions it can answer, such as "is this key struck here, as in the other repeats of this bar?" ([Repeated bars](#repeated-bars)).
+**What does carry information** is agreement between independent passes of the transcriber. In the same test, "how many of six passes found this note" separated true from false notes with an AUC of 0.95 to 1.00, against 0.73 to 0.94 for the fitted loudness. High and Maximum use it where false notes are the problem, for a piano pulled out of a band. The audio itself is only asked narrow questions it can answer, such as "is this key struck here, as in the other repeats of this bar?" ([Repeated bars](#repeated-bars)).
 
 ## Piano isolation
 

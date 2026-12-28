@@ -332,7 +332,7 @@ class JobManager:
         if job.kind == "setup":
             weights = {"repair": 0.02, "torch": 0.40, "torch_install": 0.08, "model:vocals": 0.08,
                        "model:stems": 0.01, "model:beats": 0.01, "model:lyrics": 0.40, "model:beats1": 0.01,
-                       "model:beats2": 0.01, "model:piano_hft": 0.01, "model:stems_sw": 0.08, "verify": 0.02}
+                       "model:beats2": 0.01, "model:stems_sw": 0.08, "verify": 0.02}
             done = sum(weights.get(s, 0) for s in job.done_stages)
             cur = weights.get(job.stage, 0) * job.stage_progress
             total = sum(weights.values())

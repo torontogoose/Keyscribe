@@ -115,10 +115,10 @@ You can pick the setting in **Settings**, or for a single song in **Adjust → R
 | Setting | What it does | Extra download |
 |---|---|---|
 | **Fast** | One model per step. | none |
-| **High** | Listens to the piano three ways (as recorded, a semitone up and a semitone down) and averages what Transkun hears, asks hFT-Transformer about doubtful notes, and averages three beat trackers. When the piano has to be pulled out of a band, isolates it with BS-RoFormer SW, checked against HT-Demucs. | about 0.9 GB |
-| **Maximum** | Everything in High, plus: a fourth way of listening, two vocal-separation models averaged, and the large Aria-AMT transcriber as another opinion on doubtful notes. | about 1.4 GB more |
+| **High** | Averages three beat trackers. When the piano has to be pulled out of a band, isolates it with BS-RoFormer SW, checked against HT-Demucs, and keeps only the notes that three passes agree on. | about 0.9 GB |
+| **Maximum** | Everything in High, plus two vocal-separation models averaged. | about 0.9 GB more |
 
-The extra models download in the background the first time you choose a setting. On a small benchmark, High and Maximum cut false notes in recordings with heavy band bleed by 40–50%. They also make note lengths much more accurate. See [docs/ACCURACY.md](docs/ACCURACY.md) for the numbers and how they were measured.
+The extra models download in the background the first time you choose a setting. For a solo piano, all three settings read the notes the same way; High and Maximum make the difference when other instruments play along. See [docs/ACCURACY.md](docs/ACCURACY.md) for the numbers and how they were measured.
 
 ## How it works
 
@@ -126,7 +126,7 @@ The extra models download in the background the first time you choose a setting.
 flowchart LR
     A[Song] --> B[Vocal separation<br/>BS-RoFormer]
     B -->|accompaniment| C[Piano isolation<br/>BS-RoFormer SW / HT-Demucs]
-    C --> D[Note transcription<br/>Transkun v2 ensemble]
+    C --> D[Note transcription<br/>Transkun v2]
     A --> E[Beats and meter<br/>Beat This!]
     B -->|vocals| F[Melody<br/>CREPE]
     B -->|vocals| G[Lyrics<br/>Whisper + stable-ts]
@@ -159,7 +159,7 @@ Keyscribe's source code is released under the [MIT License](LICENSE).
 
 Keyscribe also uses third-party software, models and sounds, which keep their own licences ([THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)):
 
-- **Non-commercial model weights.** Some models are licensed for non-commercial use only (CC BY-NC-SA 4.0). This covers hFT-Transformer, Aria-AMT, BS-RoFormer SW and the fine-tuned hand-separation weights. Keyscribe as distributed is therefore meant for personal, non-commercial use.
+- **Non-commercial model weights.** Some models are licensed for non-commercial use only (CC BY-NC-SA 4.0). This covers BS-RoFormer SW and the fine-tuned hand-separation weights. Keyscribe as distributed is therefore meant for personal, non-commercial use.
 - **GPL/AGPL software in the installer.** The installer bundles some packages under GPL or AGPL, such as PyMuPDF and mutagen. Their source is available from their projects.
 
 ## Acknowledgements
@@ -169,8 +169,6 @@ Keyscribe stands on the work of many researchers who published their models open
 - BS-RoFormer and Mel-Band RoFormer by ByteDance. Implementations by lucidrains and ZFTurbo; checkpoints by the UVR community, viperx, Kimberley Jensen and jarredou.
 - HT-Demucs by Meta AI.
 - Transkun by Yujia Yan and Zhiyao Duan.
-- hFT-Transformer by Sony.
-- Aria-AMT by EleutherAI.
 - Beat This! and the "Cluster and Separate" staff GNN by the Institute of Computational Perception, JKU Linz.
 - Whisper by OpenAI, and stable-ts.
 - CREPE.

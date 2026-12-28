@@ -36,12 +36,11 @@ def pipeline_check():
 
     a, sr = sf.read(f'{DEV}/testdata/clips/ballad_12s.wav', dtype='float32', always_2d=True)
     assert sr == pipeline.SR, sr
-    qp = quality.plan('fast')
-    ref, _, _, _ = pipeline.transcribe_piano(a.T.copy(), qp, 'cpu', Reporter(), info=(i0 := {}))
+    ref, _, _ = pipeline.transcribe_piano(a.T.copy(), quality.PIANO_READING, 'cpu', Reporter(), info=(i0 := {}))
     fr = Fraction(2 ** (-35 / 1200)).limit_denominator(400)
     b = resample_poly(a, fr.denominator, fr.numerator, axis=0).astype(np.float32).T.copy()
     k = fr.denominator / fr.numerator
-    est, _, _, _ = pipeline.transcribe_piano(b, qp, 'cpu', Reporter(), info=(i1 := {}))
+    est, _, _ = pipeline.transcribe_piano(b, quality.PIANO_READING, 'cpu', Reporter(), info=(i1 := {}))
     want = [dict(n, start=n['start'] * k, end=n['end'] * k) for n in ref]
     p, r, f = score_notes(want, est)
     ok = (not i0['tuning_corrected'] and i1['tuning_corrected'] and abs(i1['tuning_cents'] - i0['tuning_cents'] + 35) < 3
