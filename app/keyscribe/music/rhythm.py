@@ -33,7 +33,7 @@ CHANGE_FAMILY = 1.48        # ... from duple to triple or back
 SONG_HABIT = 0.32           # how much the divisions the song uses most are preferred
 PASSES = 2
 STEADIEST = 0.3             # the spread is narrowed at most this far for a steady player
-STEADY_SCALE = 3.0
+STEADY_SCALE = 5.0
 
 # cost of dividing a beat into n equal parts
 SIMPLE_BEAT = {1: 0.0, 2: 0.26, 3: 2.0, 4: 2.1, 6: 3.15, 8: 4.7}
@@ -151,10 +151,11 @@ def read(pos, pitches, beat_seconds, compound: bool = False, detail: str = "full
                 need = max(Fraction(j, n).denominator for j in fit[n][1])
                 used[next((m for m in options if m % need == 0), n)] += 1
             total = sum(used.values())
-            # how steadily this song is played: against a steady beat small differences mean something
-            off = [abs(x - j / n) / math.hypot(SPREAD_S / sec, SPREAD_BEAT)
-                   for (xs, _, sec), fit, n in zip(places, fits, path) for x, j in zip(xs, fit[n][1])]
-            steadiness = min(1.0, max(STEADIEST, STEADY_SCALE * float(np.mean(off))))
+            # how steadily this song is played, measured on the beats themselves: against a steady
+            # beat small differences mean something
+            off = [abs(x - round(j / n)) / math.hypot(SPREAD_S / sec, SPREAD_BEAT)
+                   for (xs, _, sec), fit, n in zip(places, fits, path) for x, j in zip(xs, fit[n][1]) if j in (0, n)]
+            steadiness = min(1.0, max(STEADIEST, STEADY_SCALE * float(np.mean(off)))) if off else 1.0
             fits = [{n: _fit(*place, n, steadiness) for n in options} for place in places]
             prior = {n: (1 - SONG_HABIT) * base[n] - SONG_HABIT * math.log(used[n] / total) for n in options}
 
