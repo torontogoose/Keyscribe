@@ -19,19 +19,34 @@ The transcription models were trained on MAESTRO's training split, so the clean 
 | phone | A phone in the room: reverb, narrow band, noise, a 64 kbit/s MP3 |
 | band | Strings, bass, guitar and drums 9 dB below the piano, as imperfect separation leaves behind |
 
-**Metric.** Note F1 from `mir_eval`: the right key within 50 ms.
+**Metric.** Note F1 from `mir_eval`: the right key within 50 ms. "+ lengths" also asks for the right end (within 50 ms or 20% of the note).
 
-@@TABLE@@
+Ten recordings kept aside, 26 seconds each, 2,779 notes (`bench_piano.py run --seconds 26`):
+
+| Recording | Setting | Notes 1.4 (F1 %) | Notes 1.5 (F1 %) | + lengths 1.4 | + lengths 1.5 |
+|---|---|---|---|---|---|
+| phone | Fast | 96.1 | **96.4** | 75.1 | 75.4 |
+| phone | High | 95.1 | **96.4** | 58.5 | **75.4** |
+| phone | Maximum | 94.8 | **96.4** | 58.3 | **75.4** |
+| band | Fast | 90.2 | **90.8** | 71.7 | 72.0 |
+| band | High | 92.2 | 92.1 | 70.5 | **72.6** |
+| band | Maximum | 92.3 | 92.1 | 70.5 | **72.6** |
+| clean | Fast | 98.3 | **98.4** | 83.3 | 83.4 |
+
+High and Maximum of 1.4 were not measured on the clean recordings.
 
 **What this shows**
 
-@@SHOWS@@
+- **High and Maximum were worse than Fast on a piano recorded with a phone**, on 7 and 8 of the 10 recordings, and their note lengths were far worse. In 1.5 they are as good as Fast there.
+- **Fast itself gained little** (0.2 points on phone recordings, 0.6 with a band). Transkun was already good; what 1.4 added around it was not.
+- **With a band around the piano, voting is worth it.** High and Maximum find the same notes as in 1.4 and get more of the lengths right. In these tests the band is what a separation leaves behind; High also separates the piano better than Fast ([Piano isolation](#piano-isolation)), which this table does not show.
+- **"Band".** On four of the tuning clips, one stricter pass was as good as voting (96.5 against 96.4). On the ten recordings above it was a point worse, so voting stayed. Because those ten had now influenced a choice, it was checked on six recordings never used before: voting 89.7, one stricter pass 88.8, one pass as it is 88.5.
 
 **How notes are decided since 1.5**
 
 - **A piano on its own** (solo, or with a singer who has been removed) is read once by Transkun, at every setting. Transkun is a little too careful by itself, so doubtful notes are kept from a slightly lower certainty than it uses on its own (`PIANO_READING` in `quality.py`).
 - **A piano pulled out of a band** needs the opposite: what is left of the other instruments looks like notes. Fast asks for a little more certainty. High and Maximum read the recording three times, with the 16-second windows of the network cut at other places, and keep the notes all three found.
-- 1.4 did the second at High and Maximum for every recording. That helped with a band and hurt everywhere else: a solo recording lost more right notes than wrong ones.
+- 1.4 voted at High and Maximum for every recording. That helped with a band, but a piano on its own lost more right notes than wrong ones.
 - **Note lengths always come from Transkun.** hFT-Transformer set them at High and Maximum since 1.2, because its ends were better on synthesized pieces. On real recordings they were right for 55% of the notes, Transkun's own for 68 to 69%.
 
 **Tested and not used**
@@ -57,11 +72,11 @@ These are concert performances with a lot of rubato. Songs with a steady beat ar
 
 | | 1.4 | 1.5 |
 |---|---|---|
-| Right time signature, 56 songs kept aside | 68 % | **79 %** |
-| Right time signature, 112 songs used for tuning | 55 % | **71 %** |
-| Bar lines in the right place (F1), kept aside | 81.8 % | **83.6 %** |
+| Right time signature, 56 songs kept aside | 68 % | **80 %** |
+| Right time signature, 112 songs used for tuning | 55 % | **72 %** |
+| Bar lines in the right place (F1), kept aside | 81.8 % | **84.3 %** |
 
-The biggest mistakes of 1.4 came from the pulse, not the meter. The tracker often follows the 8th notes of 6/8, and halving that tempo turned the song into 3/4. It also often follows the half notes of 4/4, which became 2/4. Now the bars the tracker hears decide how its beats are grouped. Most of the remaining mistakes are 2/4 against 4/4, which sound alike; the time signature can be changed in the Adjust panel.
+The biggest mistakes of 1.4 came from the pulse, not the meter. The tracker often follows the 8th notes of 6/8, and halving that tempo turned the song into 3/4. It also often follows the half notes of 4/4, which became 2/4. Now the bars the tracker hears decide how its beats are grouped. Many of the remaining mistakes are 2/4 against 4/4, which sound alike. The test has as many songs in 2/4 as in 6/8, but most songs people transcribe are in 4/4, so Keyscribe writes 2/4 only when there is more evidence for it. The time signature can be changed in the Adjust panel.
 
 **Tested and not used**
 

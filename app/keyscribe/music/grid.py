@@ -20,9 +20,10 @@ FAST_THREES = 140                   # bars of three or six beats faster than thi
 SLOW_PAIRS = 66                     # bars of two beats slower than this are 4/4
 
 # Evidence for 2, 3 or 4 beats in a bar: the tracker's downbeat activation, bass notes and changes
-# of harmony on the first beat, and how often the tracker's own bars have that length.
+# of harmony on the first beat, and how often the tracker's own bars have that length. 2/4 and 4/4
+# sound alike, and most songs are in 4/4, so 2/4 needs more evidence.
 METER_WEIGHTS = (1.4, 0.8, 0.9)
-METER_PRIOR = {2: 0.0, 3: 0.5, 4: 0.4}
+METER_PRIOR = {2: -0.6, 3: 0.5, 4: 0.4}
 COMPOUND_PRIOR = {2: 1.1, 3: 0.0, 4: 0.2}       # 6/8, 9/8, 12/8
 
 
