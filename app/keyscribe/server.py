@@ -49,6 +49,7 @@ class App:
         self._events_lock = threading.Lock()
         self.history: dict[str, dict] = {}  # per project: undo / redo stacks of score docs
         library.recover_interrupted()
+        engine.remove_unused_models()
 
     # -- state ------------------------------------------------------------------------
     def gpu(self):

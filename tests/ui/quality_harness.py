@@ -16,16 +16,13 @@ from pathlib import Path
 SRV = Path(f"{TMP}/ks_ui_mirror")
 SRV.mkdir(parents=True, exist_ok=True)
 extras = []
-for mid, pack, size in (("beats1", "high", 3_000_000), ("beats2", "high", 3_000_000), ("vocals_mel", "max", 6_000_000),
-                        ("piano_hft", "high", 2_000_000), ("piano_aria", "max", 5_000_000)):
+for mid, pack, size in (("beats1", "high", 3_000_000), ("beats2", "high", 3_000_000), ("vocals_mel", "max", 6_000_000)):
     f = SRV / f"{mid}.bin"
     if not f.exists() or f.stat().st_size != size:
         f.write_bytes(os.urandom(size))
     extras.append({"id": mid, "pack": pack, "name": {"beats1": "Beat & meter · Beat This! (2nd model)",
                                                       "beats2": "Beat & meter · Beat This! (3rd model)",
-                                                      "vocals_mel": "Vocal separation · Mel-Band RoFormer",
-                                                      "piano_hft": "Piano · hFT-Transformer",
-                                                      "piano_aria": "Piano · Aria-AMT"}[mid],
+                                                      "vocals_mel": "Vocal separation · Mel-Band RoFormer"}[mid],
                    "file": f.name, "url": "unused", "approx": size * 100,
                    "sha256": hashlib.sha256(f.read_bytes()).hexdigest(), "size": size})
 

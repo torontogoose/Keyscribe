@@ -2,6 +2,28 @@
 
 All notable changes to Keyscribe are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.5.0] - 2026-12-28
+
+This version is about the transcription itself. Every change was measured against 1.4 on real recordings and printed scores; [ACCURACY.md](docs/ACCURACY.md) has the numbers.
+
+### Improved
+- **Notes.** On phone recordings kept aside for testing, High and Maximum now score 96.4 (note F1; 95.1 and 94.8 before), and 75.4 when the note lengths must be right too (58 before). Fast gains 0.2 points there and 0.6 with a band around the piano.
+  - A piano on its own is now read once at every setting. The voting between passes that High and Maximum used lost more right notes than it removed wrong ones, so they were often worse than Fast.
+  - High and Maximum still vote for a piano pulled out of a band, where it does help. Fast is stricter there than before.
+  - Note lengths always come from Transkun, which is more often right on real recordings.
+- **High and Maximum are faster and smaller.** hFT-Transformer and Aria-AMT brought no gain on real recordings and are gone, with about 0.5 GB of downloads. Keyscribe deletes their files when it starts.
+- **Rhythm.** The rhythm is read from the whole song at once instead of rounding each beat by itself. On 72 concert performances compared with their printed scores, 90% of the notes start at the right place in the beat (81 to 84% before). Rolled chords stay together, and one late note no longer turns a beat into a triplet.
+- **Time signature.** On 56 songs kept aside for testing, Keyscribe now finds the right one for 80% (68% before). In particular, songs in 6/8 no longer turn into 3/4 when the beat tracker follows the 8th notes, and songs in 4/4 are much less often written in 2/4.
+
+### Fixed
+- **The sung melody drifted late in long songs**, by 10 ms every 30 seconds.
+- **Half time and double time** often did nothing, because Keyscribe corrected the tempo straight back.
+- **Bar lines after choosing a time signature** could start on the wrong beat.
+- **Cancelling** a job at the wrong moment caused an error, and a job that crashed left its song "processing" forever. Cancelling a queued re-analysis now keeps the sheet you had.
+
+### Tested and not added
+- A second voice per hand for held notes, other rules for note lengths, averaging the network's scores over several versions of the recording, and one more transcription model. See [ACCURACY.md](docs/ACCURACY.md).
+
 ## [1.4.0] - 2026-12-08
 
 ### Added
@@ -101,6 +123,7 @@ All notable changes to Keyscribe are listed here. Versions follow [Semantic Vers
 - **Library** of saved sheets, light and dark themes, and Song/Piano playback.
 - **Windows installer.** You choose the install folder, and the AI engine downloads once, with GPU detection (CUDA 12.8 / 12.6) and a CPU fallback.
 
+[1.5.0]: https://github.com/torontogoose/Keyscribe/releases/tag/v1.5.0
 [1.4.0]: https://github.com/torontogoose/Keyscribe/releases/tag/v1.4.0
 [1.3.0]: https://github.com/torontogoose/Keyscribe/releases/tag/v1.3.0
 [1.2.0]: https://github.com/torontogoose/Keyscribe/releases/tag/v1.2.0

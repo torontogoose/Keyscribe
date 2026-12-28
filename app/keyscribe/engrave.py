@@ -130,15 +130,7 @@ def build_auto_doc(pdir: Path, proj: dict, progress=None) -> tuple[dict, dict]:
     act = beat_info.get("downbeat_act")
     if act is not None:
         beat_info["downbeat_act"] = np.asarray(act, dtype=float)
-    scale = float(ov.get("tempo_scale") or 1)
-    if scale != 1 and beat_info.get("beats"):
-        b = np.asarray(beat_info["beats"], dtype=float)
-        if scale == 0.5:
-            b = b[::2]
-        elif scale == 2:
-            b = np.sort(np.concatenate([b, (b[:-1] + b[1:]) / 2]))
-        beat_info = dict(beat_info, beats=b.tolist(), downbeats=[], downbeat_act=None)
-    grid_overrides = {k: ov.get(k) for k in ("time_signature", "bar_offset") if ov.get(k)}
+    grid_overrides = {k: ov.get(k) for k in ("time_signature", "bar_offset", "tempo_scale") if ov.get(k)}
     all_for_grid = notes + [dict(start=n["start"], end=n["end"], pitch=n["pitch"], velocity=70) for n in vnotes]
     grid = build_grid(beat_info, all_for_grid or notes, duration, grid_overrides)
     detected_bpm = float(grid.bpm)

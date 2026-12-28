@@ -25,13 +25,16 @@ Test audio, model files and benchmark corpora are **not** in the repository. The
 testdata/gt/            ground-truth pieces: MIDI, WAV, notes with hand labels   ← tests/make_testdata.py
 testdata/clips/         12-second clips for the end-to-end tests                 ← tests/make_testdata.py
 testdata/bench/         the pieces under five recording conditions               ← tests/make_bench.py
+testdata/real/          real piano recordings in four conditions                   ← tests/make_realbench.py
 testdata/hands/         OpenScore Lieder piano parts with staff labels           ← tests/make_lieder_hands.py
 testdata/vpbench/       voice + piano songs: mix, piano, voice, truth.json        ← tests/make_vpbench.py
+dl/asap-dataset/        (n)ASAP (git clone of CPJKU/asap-dataset), for bench_rhythm.py
+dl/lieder.zip           OpenScore Lieder corpus, for bench_meter.py
 dl/dcml/                DCML Romantic Piano Corpus (git clone of DCMLab/romantic_piano_corpus)
 dl/svsep_src/           CPJKU/piano_svsep (pretrained staff GNN checkpoint)
 dl/voice/               two LibriSpeech utterances (speech for vocal-removal tests and the sung benchmark voice)
 models/, models_test/   real model files, named as in app/keyscribe/engine.py
-models_extra/           hFT-Transformer and Mel-Band RoFormer checkpoints
+models_extra/           Mel-Band RoFormer checkpoint
 ```
 
 Generate the test pieces first. There are seven: five excerpts of public-domain pieces from the music21 corpus (Joplin, Clara Schumann, Chopin) and two written for the tests, all rendered with FluidSynth:
@@ -50,13 +53,17 @@ python tests/make_testdata.py && python tests/make_bench.py
 | `test_blank.py` | Sheets written from scratch: creating one with its settings, writing notes, adding, inserting and deleting bars (and what a sheet that follows a recording refuses), playback length, exports, the settings that do not apply, and 25 random sheets with bar edits that must stay valid. | nothing |
 | `test_tuning.py` | Measuring how far a piano is from concert pitch (within 2.5 cents on detuned renders), bringing the audio to concert pitch and mapping times back, leaving noise and short clips alone, and the note evidence on a flat piano. | nothing |
 | `test_store.py` | The shared JSON files: four processes updating one file at once lose no change, readers never see half a file, a deleted project is not brought back, a damaged file is not overwritten. | nothing |
-| `test_quality_models.py` | The accuracy-setting parts: safe hFT checkpoint loading (a malicious pickle must be rejected without running), hFT decoding, note voting, averaging beat trackers, and the plan for each setting. | nothing |
-| `test_aria.py` | Aria-AMT tokenizer, window stitching, cached decoding and strict loading of the published checkpoint format. | `testdata/gt` |
+| `test_rhythm.py`, `test_rhythm_overrides.py` | The rhythm reader (straight, swung, triplet, 3 against 2, loose playing, torn chords), and the Adjust panel's time signature, tempo and half/double time. | nothing |
+| `test_meter.py` | Pulse and time signature when the beat tracker follows the 8th notes of 6/8 or the half notes of 4/4. | nothing |
+| `test_melody_timing.py` | The sung pitch stays in time with a long recording. | nothing |
+| `test_jobs.py` | The job queue: cancelling, crashing and updating never leave a project in the wrong state. | nothing |
+| `test_quality_models.py` | The accuracy-setting parts: averaging beat trackers, the plan for each setting, and cleaning up models that are no longer used. | nothing |
+| `test_piano_reader.py` | The note reader writes exactly the notes of Transkun's own at level 0, and more or fewer at other levels. | `testdata/gt` |
 | `test_sw_isolation.py` | BS-RoFormer SW six-stem plumbing, the stem sanity check, and the fallback to a mirror. | nothing |
 | `test_synth.py` | The Notes player. The rendered sheet is transcribed back with Transkun (F1 > 0.99, correct timing). It also checks the cache and that pedal and re-strike work. | `testdata/gt` |
 | `test_engine_setup.py` | The first-run engine installer, end to end, against a local fake download server. It covers cancel, resuming an interrupted download, checksum errors, PyTorch version fallback, the High and Maximum model packs, and archive extraction. | nothing |
 | `test_server_api.py` | The HTTP API, including a real transcription through the worker process. | `testdata/clips`, `models_test` |
-| `test_max_pipeline.py` | The full pipeline at Maximum on a 12-second clip with vocals. Real separation and transcription weights are used where available. Aria-AMT gets random weights, and the agreement guard must reject it. | `models_max` and the files it lists |
+| `test_max_pipeline.py` | The full pipeline at Maximum on a 12-second clip with vocals. Real separation and transcription weights are used where available. The six-stem model gets random weights, and its sanity check must reject it. | `models_max` and the files it lists |
 | `dllcheck.py build/stage/Keyscribe` | Static check of the built installer folder: every native module's DLL imports can be resolved. | `build/stage` |
 
 ## UI tests
@@ -82,7 +89,9 @@ Benchmarks print tables rather than pass or fail. [ACCURACY.md](ACCURACY.md) has
 
 | Script | Measures |
 |---|---|
-| `bench_piano.py run …` then `bench_piano.py score` | Note F1 (onset only, and onset + offset) for every transcriber and ensemble, across the five recording conditions |
+| `make_realbench.py` then `bench_piano.py run` and `bench_piano.py score` | Note precision, recall and F1 on real concert recordings, as they are and under three worse conditions, for how sure Transkun must be of a note (`--levels`). `--data synth` uses the rendered pieces instead; `--conds`, `--pieces` and `--seconds` run a part of it |
+| `bench_meter.py make`, `beats`, then `score` | Time signature and bar lines on 168 songs from the OpenScore Lieder corpus, rendered and heard by the real beat tracker |
+| `bench_rhythm.py` | Rhythm reading on (n)ASAP: how many notes start at the place in the beat where the printed score has them, compared over 72 performances |
 | `bench_separation.py` | Vocal SDR and the transcription F1 left after removing a voice, for each separation setting |
 | `make_vpbench.py` then `bench_vp.py prepare` | The voice + piano benchmark: Lieder from OpenScore and written-for-the-test pop accompaniments, played with pedal on two sampled pianos, with a sung voice (LibriSpeech speech turned into singing with the WORLD vocoder, so the separation model recognises it as a voice). `--hard` adds mixes like released songs: the voice 6 dB over the piano with its own long reverb, bus compression and a 128 kbit/s MP3. `prepare` caches separation, transcriptions and the vocal pitch (about 13 minutes a piece on a CPU) |
 | `bench_vp.py score [methods]` | Note F1 per way of combining the cached outputs (`clean` piano, `fast`, `mix_only`, `partial`, `fused`, `high`, …) |
@@ -91,5 +100,4 @@ Benchmarks print tables rather than pass or fail. [ACCURACY.md](ACCURACY.md) has
 | `bench_vp.py analyze [method]` | Why notes are wrong: on the voice, overtones, neighbours, timing; missed on clean piano too, or lost to the separation |
 | `bench_hands.py --limit 0 --lieder 1000` | Share of notes on the correct staff: held-out Lieder composers and the test pieces |
 | `bench_tuning.py [cents …]` | The clean benchmark pieces detuned by some cents: note F1 as they are, and through the tuning correction. `bench_tuning.py pipeline` checks the pipeline's own function on a short clip (about a minute); `bench_tuning.py dull` filters the treble away instead |
-| `bench_resynth.py loop` / `sections` | The render-and-compare experiment (see [ACCURACY.md](ACCURACY.md#render-and-compare)): the transcription is rendered with the app's piano and fitted to the audio; how often dropping a weakly supported note or adding a note where the audio is unexplained is right, and whether a low match in a section points at a mistake |
 | `finetune_staff_gnn.py --dry` then `--all --epochs=N` | The held-out run (accuracy per epoch on composers never trained on), then the shipped `app/models/staff_gnn.safetensors`, trained the same way on every composer (about 5 minutes on a CPU) |

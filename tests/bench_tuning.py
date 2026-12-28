@@ -21,7 +21,7 @@ from scipy.signal import resample_poly
 
 sys.path.insert(0, f'{REPO}/app')
 from benchutil import one_key_once  # noqa: E402
-from bench_resynth import f1  # noqa: E402
+from bench_piano import score_notes  # noqa: E402
 from keyscribe.ml import tuning  # noqa: E402
 from keyscribe.ml.piano import PianoTranscriber  # noqa: E402
 
@@ -36,14 +36,13 @@ def pipeline_check():
 
     a, sr = sf.read(f'{DEV}/testdata/clips/ballad_12s.wav', dtype='float32', always_2d=True)
     assert sr == pipeline.SR, sr
-    qp = quality.plan('fast')
-    ref, _, _, _ = pipeline.transcribe_piano(a.T.copy(), qp, 'cpu', Reporter(), info=(i0 := {}))
+    ref, _, _ = pipeline.transcribe_piano(a.T.copy(), quality.PIANO_READING, 'cpu', Reporter(), info=(i0 := {}))
     fr = Fraction(2 ** (-35 / 1200)).limit_denominator(400)
     b = resample_poly(a, fr.denominator, fr.numerator, axis=0).astype(np.float32).T.copy()
     k = fr.denominator / fr.numerator
-    est, _, _, _ = pipeline.transcribe_piano(b, qp, 'cpu', Reporter(), info=(i1 := {}))
+    est, _, _ = pipeline.transcribe_piano(b, quality.PIANO_READING, 'cpu', Reporter(), info=(i1 := {}))
     want = [dict(n, start=n['start'] * k, end=n['end'] * k) for n in ref]
-    p, r, f = f1(want, est)
+    p, r, f = score_notes(want, est)
     ok = (not i0['tuning_corrected'] and i1['tuning_corrected'] and abs(i1['tuning_cents'] - i0['tuning_cents'] + 35) < 3
           and f > 0.97)
     print(f'pipeline: tuned clip {i0}, flat clip {i1}; same notes at the right times: F1 {f * 100:.1f}  '
@@ -65,7 +64,7 @@ def dull_check():
             a, sr = sf.read(f'{DEV}/testdata/bench/clean/{name}.wav', dtype='float32', always_2d=True)
             b = sosfilt(butter(4, fc, kind, fs=sr, output='sos'), a, axis=0).astype(np.float32)
             notes, _ = tr.transcribe(b.T.copy(), sr)
-            f.append(f1(one_key_once(truth[name]['notes']), notes))
+            f.append(score_notes(one_key_once(truth[name]['notes']), notes))
         m = np.mean(f, 0) * 100
         print(f'{label:30} P {m[0]:.1f}  R {m[1]:.1f}  F1 {m[2]:.1f}', flush=True)
 
@@ -89,14 +88,14 @@ def main():
             b = (resample_poly(a, fr.denominator, fr.numerator, axis=0).astype(np.float32) if cents else a).T.copy()
             ref = [dict(n, start=n['start'] * k, end=n['end'] * k) for n in one_key_once(truth[name]['notes'])]
             notes, _ = tr.transcribe(b, sr)
-            raw.append(f1(ref, notes))
+            raw.append(score_notes(ref, notes))
             c, conf = tuning.estimate_tuning(b, sr)
             est.append(c)
             if conf >= tuning.MIN_CONFIDENCE and abs(c) >= tuning.THRESHOLD:
                 b2, kt = tuning.to_concert_pitch(b, sr, c)
                 notes, _ = tr.transcribe(b2, sr)
                 notes = [dict(n, start=n['start'] * kt, end=n['end'] * kt) for n in notes]
-            fixed.append(f1(ref, notes))
+            fixed.append(score_notes(ref, notes))
         r, x = np.mean(raw, 0) * 100, np.mean(fixed, 0) * 100
         print(f'{cents:+9d} ct {r[0]:10.1f} / {r[1]:5.1f} / {r[2]:5.1f} {x[0]:10.1f} / {x[1]:5.1f} / {x[2]:5.1f}   '
               f'{np.mean(est):+.1f} ct  ({time.time() - t0:.0f} s)', flush=True)

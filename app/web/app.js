@@ -135,8 +135,8 @@
   const QUALITY_LABEL = { fast: "Fast", high: "High", max: "Maximum" };
   const QUALITY_DESC = {
     fast: "One AI model per step. Quickest.",
-    high: "A stronger model pulls the piano out of the band, three transcription passes must agree on each note, and a second model sets note lengths. Takes longer.",
-    max: "Everything in High, plus a second vocal-separation model and the large Aria-AMT model as an extra check on the notes. Slowest.",
+    high: "A stronger model pulls the piano out of a band, and three models agree on the beat. Takes longer.",
+    max: "Everything in High, plus a second vocal-separation model. For songs where some of the singing stays in the piano. Slowest.",
   };
   const projectQuality = (o) => (o.quality && o.quality !== "auto" ? o.quality : resolvedQuality(S.state && S.state.settings.quality));
   const resolvedQuality = (q) => (!q || q === "auto" ? ((S.state && S.state.quality && S.state.quality.auto) || "fast") : q);

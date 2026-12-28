@@ -160,10 +160,10 @@ parsed = engine.parse_index(real, "https://download.pytorch.org/whl/cu128/torch/
 expect(parsed[0]["url"] == "https://download.pytorch.org/whl/cu128/torch-2.8.0%2Bcu128-cp312-cp312-win_amd64.whl" and parsed[0]["sha256"] == "abc", "parses the real PyTorch index format")
 # 6) optional accuracy packs: plain files + a zip archive member, checksums, plan resolution
 extras = []
-for mid, pack in (("beats1", "high"), ("beats2", "high"), ("piano_hft", "high"), ("stems_sw", "high"), ("vocals_mel", "max"), ("piano_aria", "max")):
+for mid, pack in (("beats1", "high"), ("beats2", "high"), ("stems_sw", "high"), ("vocals_mel", "max")):
     data = os.urandom(1_300_000)
     m = {"id": mid, "pack": pack, "name": f"Test {mid}", "file": f"{mid}.bin", "url": "unused", "approx": len(data)}
-    if mid == "piano_hft":
+    if mid == "beats2":
         zpath = SERVE / "models" / f"{mid}.bin.zip"
         with zipfile.ZipFile(zpath, "w") as z:
             z.writestr("checkpoint/README.txt", "x")
@@ -184,42 +184,41 @@ def run_models(pack, extra_env=None):
 
 ev, rc, err = run_models("high")
 stages = [e["stage"] for e in ev if e["type"] == "stage"]
-expect(rc == 0 and stages == ["model:beats1", "model:beats2", "model:piano_hft", "model:stems_sw"], f"High pack downloads only its 4 models ({stages}) {err[-300:] if rc else ''}")
+expect(rc == 0 and stages == ["model:beats1", "model:beats2", "model:stems_sw"], f"High pack downloads only its 3 models ({stages}) {err[-300:] if rc else ''}")
 res = [e for e in ev if e["type"] == "done"][0]["result"]
 expect(res["packs"]["high"]["ready"] and not res["packs"]["max"]["ready"], "pack status after High download")
 ev, rc, err = run_models("max")
 stages = [e["stage"] for e in ev if e["type"] == "stage"]
-expect(rc == 0 and stages == ["model:vocals_mel", "model:piano_aria"], f"Maximum pack downloads the rest ({stages}) {err[-300:] if rc else ''}")
-hft_file = install / "models" / "piano_hft.bin"
-expect(hft_file.exists() and hashlib.sha256(hft_file.read_bytes()).hexdigest() == extras[2]["sha256"], "archive member extracted and verified")
-expect(not (install / "models" / "piano_hft.bin.zip").exists(), "downloaded archive removed")
+expect(rc == 0 and stages == ["model:vocals_mel"], f"Maximum pack downloads the rest ({stages}) {err[-300:] if rc else ''}")
+packed = install / "models" / "beats2.bin"
+expect(packed.exists() and hashlib.sha256(packed.read_bytes()).hexdigest() == extras[1]["sha256"], "archive member extracted and verified")
+expect(not (install / "models" / "beats2.bin.zip").exists(), "downloaded archive removed")
 check = subprocess.run([sys.executable, "-c", "from keyscribe import quality, engine; import json; "
                         "print(json.dumps([quality.plan('max'), quality.plan('high'), quality.plan('fast'), engine.status()['packs']]))"],
                        env=dict(env, **xenv), capture_output=True, text=True, cwd=APP)
 pmax, phigh, pfast, packs = json.loads(check.stdout.strip().splitlines()[-1])
-expect(pmax["vocal_models"] == ["bs", "mel"] and pmax["hft"] and pmax["aria"] and pmax["transkun_views"] == 5
+expect(pmax["vocal_models"] == ["bs", "mel"] and pmax["sw"]
        and len(pmax["beat_models"]) == 3 and not pmax["notes"], f"Maximum plan uses every model: {pmax}")
-expect(phigh["vocal_models"] == ["bs"] and phigh["hft"] and phigh["sw"] and not phigh["aria"] and phigh["vocal_overlap"] == 2
+expect(phigh["vocal_models"] == ["bs"] and phigh["sw"] and phigh["vocal_overlap"] == 2
        and len(phigh["beat_models"]) == 3 and not phigh["notes"], f"High plan {phigh}")
-expect(pfast["transkun_views"] == 1 and pfast["beat_models"] == ["beats"] and pfast["vocal_overlap"] == 2, "Fast plan")
+expect(pfast["beat_models"] == ["beats"] and pfast["vocal_overlap"] == 2, "Fast plan")
 expect(packs["max"]["ready"] and packs["max"]["bytes"] == 0, "packs report ready")
-(install / "models" / "piano_aria.bin").unlink()
+(install / "models" / "vocals_mel.bin").unlink()
 check = subprocess.run([sys.executable, "-c", "from keyscribe import quality; import json; print(json.dumps(quality.plan('max')))"],
                        env=dict(env, **xenv), capture_output=True, text=True, cwd=APP)
 pmax = json.loads(check.stdout.strip().splitlines()[-1])
-expect(not pmax["aria"] and pmax["hft"] and any("Aria-AMT" in n for n in pmax["notes"]), f"missing model degrades with a note: {pmax['notes']}")
-bad_x = [dict(m) for m in extras]; bad_x[2] = dict(bad_x[2], sha256="0" * 64)   # piano_hft (archive member)
-hft_file.unlink()
+expect(pmax["vocal_models"] == ["bs"] and any("Mel-Band" in n for n in pmax["notes"]), f"missing model degrades with a note: {pmax['notes']}")
+bad_x = [dict(m) for m in extras]; bad_x[1] = dict(bad_x[1], sha256="0" * 64)   # the archive member
+packed.unlink()
 ev, rc, err = run_models("high", {"KEYSCRIBE_EXTRA_MODELS_JSON": json.dumps(bad_x)})
 errs = [e for e in ev if e["type"] == "error"]
-expect(rc == 1 and errs and "corrupted" in errs[0]["message"].lower() and not hft_file.exists(), f"bad archive member rejected: {errs[0]['message'] if errs else ''}")
+expect(rc == 1 and errs and "corrupted" in errs[0]["message"].lower() and not packed.exists(), f"bad archive member rejected: {errs[0]['message'] if errs else ''}")
 # 7) first-run setup on a GPU also fetches the small High-accuracy models
 for mid in ("beats1", "beats2"):
     (install / "models" / f"{mid}.bin").unlink(missing_ok=True)
 ev, rc, err = run_setup(xenv)
 stages = [e["stage"] for e in ev if e["type"] == "stage"]
-expect(rc == 0 and "model:beats1" in stages and "model:beats2" in stages and "model:piano_hft" in stages
-       and "model:vocals_mel" not in stages,
+expect(rc == 0 and "model:beats1" in stages and "model:beats2" in stages and "model:vocals_mel" not in stages,
        f"setup adds the High models on GPU ({stages})")
 srv.shutdown()
 print("ALL PASS" if ok else "SOME FAILED")

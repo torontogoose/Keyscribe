@@ -6,6 +6,7 @@ from fractions import Fraction
 
 import numpy as np
 
+from . import rhythm
 from .grid import Grid
 
 
@@ -78,6 +79,26 @@ def quantize_positions(pos_on: np.ndarray, pos_off: np.ndarray, grid: Grid, deta
     return ons, offs, per_beat
 
 
+def quantize_piano(pos_on: np.ndarray, pos_off: np.ndarray, pitches: list[int], grid: Grid, detail: str = "full"):
+    """Quantize piano notes given in beats from the score start: onsets by reading the rhythm of
+    the whole song (music/rhythm.py), note ends to the division of the beat they fall in."""
+    beats = np.asarray(grid.beats, dtype=float)
+
+    def beat_seconds(x):
+        k = min(max(int(x) + grid.bar_start, 0), len(beats) - 2)
+        return float(beats[k + 1] - beats[k])
+
+    ons, divisions = rhythm.read(pos_on, pitches, beat_seconds, grid.compound, detail, grid.beat_ql)
+    coarse = 3 if grid.compound else 2
+    offs = []
+    for on, x in zip(ons, pos_off):
+        k = int(np.floor(x))
+        own = max(divisions.get(int(on), 1), coarse)
+        s = max(divisions.get(k, own), coarse)
+        offs.append(max(k + Fraction(int(round((x - k) * s)), s), on + Fraction(1, own)))
+    return ons, offs
+
+
 def quantize_notes(notes: list[dict], grid: Grid, detail: str = "full") -> list[QNote]:
     if not notes:
         return []
@@ -88,7 +109,7 @@ def quantize_notes(notes: list[dict], grid: Grid, detail: str = "full") -> list[
     # notes that started before the score origin are clipped to it
     pos_on = np.maximum(pos_on, 0.0)
     pos_off = np.maximum(pos_off, pos_on + 0.05)
-    ons, offs, _ = quantize_positions(pos_on, pos_off, grid, detail)
+    ons, offs = quantize_piano(pos_on, pos_off, [int(n["pitch"]) for n in notes], grid, detail)
     bq = grid.beat_ql
     out: dict[tuple, QNote] = {}
     for n, b0, b1 in zip(notes, ons, offs):
