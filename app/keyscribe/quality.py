@@ -21,9 +21,9 @@ TRANSKUN_VIEWS = ({}, {"semitones": 1}, {"semitones": -1}, {"frame": 0.5})
 
 # How sure Transkun must be of a note. Averaging several views makes real notes and mistakes
 # easier to tell apart, so the more views, the lower it can go.
-FAST_LEVEL, HIGH_LEVEL, MAX_LEVEL = -0.5, -2.0, -2.5
-# the levels it reads at when other models help to decide; they reach a little below the above
-LEVELS = (-0.5, -1.0, -1.5, -2.0, -2.5, -3.0)
+FAST_LEVEL, HIGH_LEVEL, MAX_LEVEL = -0.5, -1.25, -1.5
+# the levels it reads at when other models help to decide; they reach above and below the above
+LEVELS = (0.0, -0.5, -1.0, -1.5, -2.0, -2.5)
 
 # relative time each stage takes, per setting (for the progress bar)
 STAGE_WEIGHTS = {

@@ -197,7 +197,7 @@ check = subprocess.run([sys.executable, "-c", "from keyscribe import quality, en
                         "print(json.dumps([quality.plan('max'), quality.plan('high'), quality.plan('fast'), engine.status()['packs']]))"],
                        env=dict(env, **xenv), capture_output=True, text=True, cwd=APP)
 pmax, phigh, pfast, packs = json.loads(check.stdout.strip().splitlines()[-1])
-expect(pmax["vocal_models"] == ["bs", "mel"] and pmax["hft"] and pmax["aria"] and pmax["transkun_views"] == 5
+expect(pmax["vocal_models"] == ["bs", "mel"] and pmax["hft"] and pmax["aria"] and pmax["transkun_views"] == 4
        and len(pmax["beat_models"]) == 3 and not pmax["notes"], f"Maximum plan uses every model: {pmax}")
 expect(phigh["vocal_models"] == ["bs"] and phigh["hft"] and phigh["sw"] and not phigh["aria"] and phigh["vocal_overlap"] == 2
        and len(phigh["beat_models"]) == 3 and not phigh["notes"], f"High plan {phigh}")
