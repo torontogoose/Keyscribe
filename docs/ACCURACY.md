@@ -35,6 +35,16 @@ Ten recordings kept aside, 26 seconds each, 2,779 notes (`bench_piano.py run --s
 
 High and Maximum of 1.4 were not measured on the clean recordings.
 
+**With a singer.** Six other recordings kept aside, 16 seconds each, with a sung voice mixed in 4 dB louder than the piano (reverb, compression, MP3) and removed again by BS-RoFormer:
+
+| Read as in | Notes (F1 %) | + lengths |
+|---|---|---|
+| 1.4 Fast (one pass) | 95.0 | 74.6 |
+| 1.4 High (voting) | 93.4 | (not measured) |
+| **1.5, every setting** | **95.3** | 75.1 |
+
+The voice is synthesized from real speech, as in [Voice and piano](#voice-and-piano).
+
 **What this shows**
 
 - **High and Maximum were worse than Fast on a piano recorded with a phone**, on 7 and 8 of the 10 recordings, and their note lengths were far worse. In 1.5 they are as good as Fast there.
