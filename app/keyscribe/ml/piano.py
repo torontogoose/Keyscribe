@@ -186,12 +186,14 @@ class PianoTranscriber:
             return ([], []) if single else [([], []) for _ in levels]
 
         hop, symbols = self.model.hopSize, list(self.model.targetMIDIPitch)
-        n_frames = round(self.model.segmentSizeInSecond * self.fs / hop) + 1
-        step = round(self.model.segmentHopSizeInSecond * self.fs / hop)
-        first = -(n_frames - 1 - step)
+        # Exactly as many frames as Transkun was trained with: with one less it misses many notes.
+        n_frames = math.ceil(self.model.segmentSizeInSecond * self.fs / hop) + 1
+        last = round(self.model.segmentSizeInSecond * self.fs / hop)
+        step = math.ceil(self.model.segmentHopSizeInSecond * self.fs / hop)
+        first = -(last - step)
         starts = range(first, math.ceil(x.shape[1] / hop) + 1, step)
         signals = [_View(x, self.fs, hop, symbols, self.device, **v) for v in views]
-        readers = [_Reader(symbols, level, -first, step, n_frames - 1, hop / self.fs) for level in levels]
+        readers = [_Reader(symbols, level, -first, step, last, hop / self.fs) for level in levels]
         done, total = 0, len(starts) * len(signals)
         with torch.inference_mode():
             for f0 in starts:

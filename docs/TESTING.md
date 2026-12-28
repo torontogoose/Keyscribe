@@ -29,6 +29,7 @@ testdata/real/          real piano recordings in four conditions                
 testdata/hands/         OpenScore Lieder piano parts with staff labels           ← tests/make_lieder_hands.py
 testdata/vpbench/       voice + piano songs: mix, piano, voice, truth.json        ← tests/make_vpbench.py
 dl/asap-dataset/        (n)ASAP (git clone of CPJKU/asap-dataset), for bench_rhythm.py
+dl/lieder.zip           OpenScore Lieder corpus, for bench_meter.py
 dl/dcml/                DCML Romantic Piano Corpus (git clone of DCMLab/romantic_piano_corpus)
 dl/svsep_src/           CPJKU/piano_svsep (pretrained staff GNN checkpoint)
 dl/voice/               two LibriSpeech utterances (speech for vocal-removal tests and the sung benchmark voice)
@@ -53,6 +54,7 @@ python tests/make_testdata.py && python tests/make_bench.py
 | `test_tuning.py` | Measuring how far a piano is from concert pitch (within 2.5 cents on detuned renders), bringing the audio to concert pitch and mapping times back, leaving noise and short clips alone, and the note evidence on a flat piano. | nothing |
 | `test_store.py` | The shared JSON files: four processes updating one file at once lose no change, readers never see half a file, a deleted project is not brought back, a damaged file is not overwritten. | nothing |
 | `test_rhythm.py`, `test_rhythm_overrides.py` | The rhythm reader (straight, swung, triplet, 3 against 2, loose playing, torn chords), and the Adjust panel's time signature, tempo and half/double time. | nothing |
+| `test_meter.py` | Pulse and time signature when the beat tracker follows the 8th notes of 6/8 or the half notes of 4/4. | nothing |
 | `test_melody_timing.py` | The sung pitch stays in time with a long recording. | nothing |
 | `test_jobs.py` | The job queue: cancelling, crashing and updating never leave a project in the wrong state. | nothing |
 | `test_quality_models.py` | The accuracy-setting parts: safe hFT checkpoint loading (a malicious pickle must be rejected without running), hFT decoding, weighing notes, averaging beat trackers, and the plan for each setting. | nothing |
@@ -88,6 +90,7 @@ Benchmarks print tables rather than pass or fail. [ACCURACY.md](ACCURACY.md) has
 | Script | Measures |
 |---|---|
 | `make_realbench.py` then `bench_piano.py run` and `bench_piano.py score` | Note precision, recall and F1 of the Fast, High and Maximum settings on real concert recordings, as they are and under three worse conditions. `--data synth` uses the rendered pieces instead; `--conds`, `--pieces`, `--settings` and `--seconds` run a part of it |
+| `bench_meter.py make`, `beats`, then `score` | Time signature and bar lines on 168 songs from the OpenScore Lieder corpus, rendered and heard by the real beat tracker |
 | `bench_rhythm.py` | Rhythm reading on (n)ASAP: how many notes start at the place in the beat where the printed score has them, compared over 72 performances |
 | `bench_separation.py` | Vocal SDR and the transcription F1 left after removing a voice, for each separation setting |
 | `make_vpbench.py` then `bench_vp.py prepare` | The voice + piano benchmark: Lieder from OpenScore and written-for-the-test pop accompaniments, played with pedal on two sampled pianos, with a sung voice (LibriSpeech speech turned into singing with the WORLD vocoder, so the separation model recognises it as a voice). `--hard` adds mixes like released songs: the voice 6 dB over the piano with its own long reverb, bus compression and a 128 kbit/s MP3. `prepare` caches separation, transcriptions and the vocal pitch (about 13 minutes a piece on a CPU) |

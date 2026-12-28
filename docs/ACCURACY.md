@@ -53,6 +53,16 @@ These are concert performances with a lot of rubato. Songs with a steady beat ar
 
 **What changed.** 1.4 rounded each beat to its best-fitting grid by itself. 1.5 reads the whole song at once and weighs how far a note is from its place against how common that rhythm is and how evenly this song is played (`music/rhythm.py`).
 
+**Time signature and bar lines.** `tests/bench_meter.py` performs songs from the OpenScore Lieder corpus with a drifting tempo, renders piano and voice, and runs the real beat tracker (Beat This!) on the audio. The songs are in 4/4, 3/4, 2/4 and 6/8 in similar numbers.
+
+| | 1.4 | 1.5 |
+|---|---|---|
+| Right time signature, 56 songs kept aside | 68 % | **79 %** |
+| Right time signature, 112 songs used for tuning | 55 % | **71 %** |
+| Bar lines in the right place (F1), kept aside | 81.8 % | **83.6 %** |
+
+The biggest mistakes of 1.4 came from the pulse, not the meter. The tracker often follows the 8th notes of 6/8, and halving that tempo turned the song into 3/4. It also often follows the half notes of 4/4, which became 2/4. Now the bars the tracker hears decide how its beats are grouped. Most of the remaining mistakes are 2/4 against 4/4, which sound alike; the time signature can be changed in the Adjust panel.
+
 **Tested and not used**
 
 - **A second voice per hand** for notes held under a melody. The transcription tells when a key was let go, not when the composer ends the note: a second voice would have been right about 30% of the time.
