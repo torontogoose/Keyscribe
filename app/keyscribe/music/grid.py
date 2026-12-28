@@ -6,6 +6,12 @@ from fractions import Fraction
 
 import numpy as np
 
+from . import rhythm
+
+
+# a song is written in 6/8, 9/8 or 12/8 when more than this share of its divided beats are triplets
+TERNARY_SHARE = 0.8
+
 
 @dataclass
 class Grid:
@@ -184,17 +190,10 @@ def _note_evidence(beats: np.ndarray, notes: list[dict]) -> np.ndarray:
 def _subdivision(beats: np.ndarray, notes: list[dict]) -> str:
     if len(beats) < 4 or len(notes) < 8:
         return "binary"
-    idx = np.arange(len(beats), dtype=float)
-    pos = np.interp([x["start"] for x in notes], beats, idx)
-    frac = pos - np.floor(pos)
-    tol = 0.055
-    def near(c):
-        return np.abs(frac - c) < tol
-    binary = (near(0.25) | near(0.5) | near(0.75)).sum()
-    ternary = (near(1 / 3) | near(2 / 3)).sum()
-    if ternary >= max(6, 0.08 * len(frac)) and ternary > 1.4 * binary:
-        return "ternary"
-    return "binary"
+    pos = np.interp([x["start"] for x in notes], beats, np.arange(len(beats), dtype=float))
+    ibi = np.diff(beats)
+    onsets, _ = rhythm.read(pos, [x["pitch"] for x in notes], lambda x: float(ibi[min(max(int(x), 0), len(ibi) - 1)]))
+    return "ternary" if rhythm.triplet_share(onsets) > TERNARY_SHARE else "binary"
 
 
 def _every_other(beats: np.ndarray, notes: list[dict], beat_info: dict) -> np.ndarray:
