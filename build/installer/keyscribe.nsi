@@ -10,7 +10,7 @@ ManifestSupportedOS Win10
 !include "WinVer.nsh"
 
 !ifndef VERSION
-  !define VERSION "1.4.0"
+  !define VERSION "1.5.0"
 !endif
 !define APPNAME "Keyscribe"
 !define PUBLISHER "Keyscribe"

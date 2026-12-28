@@ -2,56 +2,65 @@
 
 These benchmarks were used to choose Keyscribe's models and settings. The scripts are in `tests/`, and [TESTING.md](TESTING.md) explains how to re-run them.
 
-The note benchmark is small and partly synthetic, so treat the numbers as a comparison between settings, not as a promise for every song. Real recordings, especially dense band mixes, score lower.
+Treat the numbers as a comparison between settings, not as a promise for every song. A dense band mix still scores lower.
 
 ## Piano notes
 
-**Test set.** Seven piano pieces, about 4¾ minutes and 2,800 notes in total, in 2/4, 3/4, 4/4 and 6/8:
+**Test set.** Until 1.4 the benchmark was seven pieces played by a synthesizer. Every setting scored over 99% on most of it, so it could no longer show what was better. Since 1.5 the benchmark is real concert recordings from [MAESTRO v3](https://magenta.tensorflow.org/datasets/maestro), made on a piano that logged every key (`tests/make_realbench.py`):
 
-- excerpts by Joplin, Clara Schumann and Chopin;
-- two pieces written for the tests.
+- ten clips from its validation split were used to choose settings;
+- sixteen clips from its test split were kept aside and used only for the table below.
 
-Each piece is rendered under five conditions. The ground truth is always the piano notes alone.
+The transcription models were trained on MAESTRO's training split, so the clean recordings are the easiest case they can meet. The other conditions are not:
 
 | Condition | What it simulates |
 |---|---|
-| clean | A good piano recording (FluidR3 grand) |
-| other piano | A different, thinner piano sound (TimGM6mb) |
-| room | Reverb, band-limiting, hiss and a 96 kbps MP3 round trip, like a phone or room recording |
-| bleed | Strings, bass and drums left over after imperfect separation |
-| heavy | Louder bleed plus room processing, like a live band recording with poor separation |
+| clean | The concert recording itself |
+| phone | A phone in the room: reverb, narrow band, noise, a 64 kbit/s MP3 |
+| band | Strings, bass, guitar and drums 9 dB below the piano, as imperfect separation leaves behind |
 
-**Metric.** Note F1 from `mir_eval`:
+**Metric.** Note F1 from `mir_eval`: the right key within 50 ms.
 
-- **Notes**: onset within 50 ms and the correct pitch. Where a score doubles a pitch at the same moment (two voices in unison), the key counts once, as it is played. (Until 1.4 the second copy counted as a missed note, which put every note score in this document 0.4 to 0.8 points too low.)
-- **+ lengths**: in addition, the note ends within 20% of its length (at least 50 ms).
-
-| Setting | clean | other piano | room | bleed | heavy |
-|---|---|---|---|---|---|
-| **Notes (F1 %)** | | | | | |
-| Fast (one Transkun pass) | 99.7 | 99.4 | 99.8 | 98.2 | 94.0 |
-| High | 99.6 | 99.8 | 99.7 | 98.8 | 96.2 |
-| Maximum (without Aria-AMT) | 99.5 | 99.8 | 99.7 | 98.8 | 96.6 |
-| **Notes + lengths (F1 %)** | | | | | |
-| Fast | 62.8 | 61.1 | 48.0 | 57.2 | 42.9 |
-| High | 83.3 | 89.8 | 73.3 | 78.9 | 65.5 |
-| Maximum (without Aria-AMT) | 83.3 | 89.9 | 73.3 | 79.0 | 65.9 |
+@@TABLE@@
 
 **What this shows**
 
-- **Transkun is very reliable on clean piano.** The ensembles mostly help where the piano is polluted by other instruments. With heavy bleed, precision rises from 88.9% (Fast) to 93.2% (High) and 94.1% (Maximum), so 40–50% fewer false notes reach the sheet.
-- **Note lengths improve the most.** High takes note ends from hFT-Transformer, which raises the "+ lengths" score by about 20 points in every condition. Correct note lengths matter on a sheet: they decide between a quarter note and an eighth note plus a rest.
-- **Voting rules.** For each setting, several rules were compared:
-  - High requires all three Transkun passes to agree. That rule was chosen over "2 of 3" and "any of 3" because it holds up best when other instruments bleed in.
-  - Maximum requires all five passes to agree. A note found by four of them is kept when both hFT-Transformer and Aria-AMT confirm it.
-- **Aria-AMT has not been benchmarked.** Its checkpoint could not be downloaded in the development environment ([MODELS.md](MODELS.md#implementation-notes)), so the Maximum row leaves it out.
+@@SHOWS@@
 
-**Models considered and not used**
+**How notes are decided since 1.5**
 
-- **Transkun_Aug**, a variant of Transkun trained with augmentation, scored lower on this benchmark.
-- **Newer transcription models from 2025–2026** that report higher scores had no released weights at the time.
+- Until 1.4, High and Maximum ran Transkun several times on slightly shifted copies of the recording and kept the notes every pass had found. That threw away what each pass was unsure about, and shifted copies make mostly the same mistakes.
+- Now Transkun listens to versions that really sound different to it (a semitone up, a semitone down, half a frame later). The scores it gives to every possible note are averaged, and notes are decided once, on the averages (`ml/piano.py`).
+- The best place to draw the line was not where the model draws it by itself: it is too cautious on anything but a clean recording. Each setting has its own level (`quality.py`).
+@@OTHERS@@
+- hFT-Transformer no longer sets note ends. On synthetic pieces its ends were better, which is why 1.2 introduced it. On real recordings they were worse: with the 1.4 rule 55% of the notes ended at the right time, with Transkun's own ends 68 to 69%.
+
+**Tested and not used**
+
+@@REJECTED@@
+
+## Rhythm
+
+**Test set.** [(n)ASAP](https://github.com/CPJKU/asap-dataset) matches concert performances note by note to the printed scores. `tests/bench_rhythm.py` reads one performance each of 72 pieces, from Bach to Prokofiev, and asks how many notes land where the composer wrote them. The beats are given (blurred like a beat tracker's), so only the reading between the beats is measured.
+
+| | 1.4 | 1.5 |
+|---|---|---|
+| Notes that start at the right place in the beat, all 72 pieces | 81 to 84 % | **90.0 %** |
+| The same, on pieces not used while building it | 83.4 % | **89.3 to 89.9 %** |
+| Pieces in 6/8, 9/8 or 12/8 told apart from 2/4, 3/4 and 4/4 | 84 % | **93.5 %** |
+
+These are concert performances with a lot of rubato. Songs with a steady beat are easier.
+
+**What changed.** 1.4 rounded each beat to its best-fitting grid by itself. 1.5 reads the whole song at once and weighs how far a note is from its place against how common that rhythm is and how evenly this song is played (`music/rhythm.py`).
+
+**Tested and not used**
+
+- **A second voice per hand** for notes held under a melody. The transcription tells when a key was let go, not when the composer ends the note: a second voice would have been right about 30% of the time.
+- **Other rules for note lengths.** Filling small gaps up to the next note, as before, stayed the best of the rules tried: about 81% of lengths right with the starts and hands given.
 
 ## Voice and piano
+
+The numbers in this section were measured with 1.3 and 1.4.
 
 Keyscribe is made above all for songs with one singer and a piano, so 1.3 added a benchmark for exactly that (`tests/make_vpbench.py`, `tests/bench_vp.py`).
 
@@ -148,7 +157,7 @@ The transcription models were trained on well-tuned concert grands. A home piano
 
 **The idea** (a user's suggestion, tested for 1.4): play the finished transcription on a synthesizer, compare the result with the piano in the recording, and wherever a section matches poorly, change its notes until it matches.
 
-**It is not in Keyscribe, because it did not make transcriptions better and often made them worse.** The experiment is `tests/bench_resynth.py`. The transcription is rendered with Keyscribe's sampled piano and fitted to the audio as closely as a fixed set of notes allows: every note gets its own loudness, and one equalisation curve for the whole piece absorbs the difference between the two pianos. The benchmark pianos are other pianos than the synthesizer's, except in four of the voice + piano songs, which were rendered with the very same samples: the best case any synthesizer could reach.
+**It is not in Keyscribe, because it did not make transcriptions better and often made them worse.** The experiment was `tests/bench_resynth.py`, which is in the source of 1.4. The transcription is rendered with Keyscribe's sampled piano and fitted to the audio as closely as a fixed set of notes allows: every note gets its own loudness, and one equalisation curve for the whole piece absorbs the difference between the two pianos. The benchmark pianos are other pianos than the synthesizer's, except in four of the voice + piano songs, which were rendered with the very same samples: the best case any synthesizer could reach.
 
 *Does a poorly matching section contain a mistake?* The recording is cut into 2-second sections; AUC 1.0 would mean the worst-matching sections are exactly the ones with mistakes, 0.5 is chance.
 
@@ -179,7 +188,7 @@ The transcription models were trained on well-tuned concert grands. A home piano
 - **Given the freedom to add notes, the loop explains the piano with them.** This is the overfitting the idea invites. The audio always contains something the synthesizer did not produce, and some note always explains a little of it: to win back half of the few missed notes, the loop would add hundreds to tens of thousands of wrong ones.
 - **A better synthesizer would not change this.** The rows with the synthesizer's own piano are the limit of what a better synthesizer could reach, and the moves fail there too.
 
-**What does carry information** is agreement between independent passes of the transcriber. In the same test, "how many of six passes found this note" separated true from false notes with an AUC of 0.95 to 1.00, against 0.73 to 0.94 for the fitted loudness. That is what the High and Maximum settings vote on. The audio itself is only asked narrow questions it can answer, such as "is this key struck here, as in the other repeats of this bar?" ([Repeated bars](#repeated-bars)).
+**What does carry information** is agreement between independent passes of the transcriber. In the same test, "how many of six passes found this note" separated true from false notes with an AUC of 0.95 to 1.00, against 0.73 to 0.94 for the fitted loudness. That is what the High and Maximum settings build on. The audio itself is only asked narrow questions it can answer, such as "is this key struck here, as in the other repeats of this bar?" ([Repeated bars](#repeated-bars)).
 
 ## Piano isolation
 

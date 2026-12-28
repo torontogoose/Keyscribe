@@ -42,7 +42,7 @@ Drop in a song. Keyscribe removes the vocals, finds the piano and writes out eve
 
 ## Download and install
 
-1. Download **`Keyscribe-Setup-1.4.0.exe`** from the [latest release](https://github.com/torontogoose/Keyscribe/releases/latest).
+1. Download **`Keyscribe-Setup-1.5.0.exe`** from the [latest release](https://github.com/torontogoose/Keyscribe/releases/latest).
 2. Run it and choose where to install. The AI engine is stored in the same folder, so a drive with free space (ideally an SSD) is best.
 3. Start Keyscribe. On first launch it downloads its AI engine (about 7 GB) once, with a progress bar, and checks every file.
 
@@ -115,8 +115,8 @@ You can pick the setting in **Settings**, or for a single song in **Adjust → R
 | Setting | What it does | Extra download |
 |---|---|---|
 | **Fast** | One model per step. | none |
-| **High** | Runs three Transkun passes that must agree on every note, takes note lengths from hFT-Transformer (while the pedal is up) and averages three beat trackers. When the piano has to be pulled out of a band, isolates it with BS-RoFormer SW, checked against HT-Demucs. | about 0.9 GB |
-| **Maximum** | Everything in High, plus: five Transkun passes, two vocal-separation models averaged, and the large Aria-AMT transcriber casting extra votes on doubtful notes. | about 1.4 GB more |
+| **High** | Listens to the piano three ways (as recorded, a semitone up and a semitone down) and averages what Transkun hears, asks hFT-Transformer about doubtful notes, and averages three beat trackers. When the piano has to be pulled out of a band, isolates it with BS-RoFormer SW, checked against HT-Demucs. | about 0.9 GB |
+| **Maximum** | Everything in High, plus: a fourth way of listening, two vocal-separation models averaged, and the large Aria-AMT transcriber as another opinion on doubtful notes. | about 1.4 GB more |
 
 The extra models download in the background the first time you choose a setting. On a small benchmark, High and Maximum cut false notes in recordings with heavy band bleed by 40–50%. They also make note lengths much more accurate. See [docs/ACCURACY.md](docs/ACCURACY.md) for the numbers and how they were measured.
 

@@ -12,6 +12,19 @@ from . import rhythm
 # a song is written in 6/8, 9/8 or 12/8 when more than this share of its divided beats are triplets
 TERNARY_SHARE = 0.8
 
+# Which pulse to write as the beat. The tracker often locks onto the 8th notes of 6/8 or the half
+# notes of 4/4; its bar lines tell which. Tuned on songs rendered from printed scores
+# (tests/bench_meter.py).
+FASTEST, SLOWEST = 165, 48          # beats per minute, readable without knowing more
+FAST_THREES = 140                   # bars of three or six beats faster than this are 6/8
+SLOW_PAIRS = 66                     # bars of two beats slower than this are 4/4
+
+# Evidence for 2, 3 or 4 beats in a bar: the tracker's downbeat activation, bass notes and changes
+# of harmony on the first beat, and how often the tracker's own bars have that length.
+METER_WEIGHTS = (1.4, 0.8, 0.9)
+METER_PRIOR = {2: 0.0, 3: 0.5, 4: 0.4}
+COMPOUND_PRIOR = {2: 1.1, 3: 0.0, 4: 0.2}       # 6/8, 9/8, 12/8
+
 
 @dataclass
 class Grid:
@@ -181,32 +194,78 @@ def _note_evidence(beats: np.ndarray, notes: list[dict]) -> np.ndarray:
     c = chroma / norm[:, None]
     change = np.zeros(n)
     change[1:] = 1.0 - np.sum(c[1:] * c[:-1], axis=1)
-    def z(x):
-        s = x.std()
-        return (x - x.mean()) / s if s > 1e-9 else x * 0
-    return z(bass) + 0.7 * z(change)
+    return _standard(bass) + 0.7 * _standard(change)
+
+
+def _standard(x: np.ndarray) -> np.ndarray:
+    s = x.std()
+    return (x - x.mean()) / s if s > 1e-9 else x * 0
+
+
+def _positions(beats: np.ndarray, notes: list[dict]) -> np.ndarray:
+    return np.interp([x["start"] for x in notes], beats, np.arange(len(beats), dtype=float))
 
 
 def _subdivision(beats: np.ndarray, notes: list[dict]) -> str:
     if len(beats) < 4 or len(notes) < 8:
         return "binary"
-    pos = np.interp([x["start"] for x in notes], beats, np.arange(len(beats), dtype=float))
     ibi = np.diff(beats)
-    onsets, _ = rhythm.read(pos, [x["pitch"] for x in notes], lambda x: float(ibi[min(max(int(x), 0), len(ibi) - 1)]))
+    onsets, _ = rhythm.read(_positions(beats, notes), [x["pitch"] for x in notes], lambda x: float(ibi[min(max(int(x), 0), len(ibi) - 1)]))
     return "ternary" if rhythm.triplet_share(onsets) > TERNARY_SHARE else "binary"
 
 
 def _every_other(beats: np.ndarray, notes: list[dict], beat_info: dict) -> np.ndarray:
     """Half the beats: the half that carries the downbeats and the stronger notes."""
-    def z(x):
-        s = x.std()
-        return (x - x.mean()) / s if s > 1e-9 else x * 0
-
-    ev = z(_note_evidence(beats, notes))
+    ev = _standard(_note_evidence(beats, notes))
     act = beat_info.get("downbeat_act")
     if act is not None and len(act):
-        ev = 0.35 * ev + z(_activation_at(np.asarray(act, dtype=float), beat_info.get("fps", 50), beats))
+        ev = 0.35 * ev + _standard(_activation_at(np.asarray(act, dtype=float), beat_info.get("fps", 50), beats))
     return beats[0 if ev[0::2].mean() >= ev[1::2].mean() else 1::2]
+
+
+def _bar_lengths(beat_info: dict, beats: np.ndarray) -> np.ndarray:
+    """How many beats the tracker's own bars have."""
+    down = np.asarray(beat_info.get("downbeats", []), dtype=float)
+    if len(down) < 4 or len(beats) < 2:
+        return np.zeros(0, dtype=int)
+    return np.round(np.diff(down) / np.median(np.diff(beats))).astype(int)
+
+
+def _in_threes(beats: np.ndarray, beat_info: dict) -> np.ndarray:
+    """Every third beat: the third that carries the downbeats."""
+    down = np.asarray(beat_info["downbeats"], dtype=float)
+    at = np.argmin(np.abs(beats[None, :] - down[:, None]), axis=1)
+    return beats[int(np.argmax(np.bincount(at % 3, minlength=3))):: 3]
+
+
+def _readable_pulse(beats: np.ndarray, notes: list[dict], beat_info: dict, source: str,
+                    ts: str | None) -> tuple[np.ndarray, float]:
+    """The beats to write, and how many of them go into one tracked beat (1/3, 1/2, 1 or 2)."""
+    if len(beats) < 8:
+        return beats, 1.0
+    bpm = 60.0 / float(np.median(np.diff(beats)))
+    bars = _bar_lengths(beat_info, beats)
+    if len(bars) and np.mean((bars > 0) & (bars % 3 == 0)) >= 0.6:
+        if ts:
+            fast = ts in ("6/8", "9/8", "12/8") and bpm > 110
+        else:
+            busy = len({int(p) for p in _positions(beats, notes) if 0.17 < p % 1 < 0.83}) / len(beats)
+            fast = bpm > FASTEST or (bpm > FAST_THREES and busy < 0.4)
+        if fast:
+            return _in_threes(beats, beat_info), 1 / 3
+        if ts == "3/4":
+            return beats, 1.0
+    # the signal-processing fallback often locks onto the eighth-note pulse
+    if bpm > (FASTEST if source == "beat_this" else 135):
+        return _every_other(beats, notes, beat_info), 0.5
+    pairs = len(bars) and np.mean((bars == 1) | (bars == 2)) >= 0.9
+    if bpm < 30 or (bpm < (SLOW_PAIRS if pairs else SLOWEST) and _subdivision(beats, notes) == "binary"):
+        return _twice(beats), 2.0
+    return beats, 1.0
+
+
+def _twice(beats: np.ndarray) -> np.ndarray:
+    return np.sort(np.concatenate([beats, (beats[:-1] + beats[1:]) / 2]))
 
 
 def build_grid(beat_info: dict, notes: list[dict], duration: float, overrides: dict | None = None) -> Grid:
@@ -229,64 +288,55 @@ def build_grid(beat_info: dict, notes: list[dict], duration: float, overrides: d
     else:
         beats = regularize(raw)
 
-    # tempo octave: keep the beat between ~50 and ~165 BPM for readable notation
-    med = float(np.median(np.diff(beats)))
-    bpm = 60.0 / med
-    # the signal-processing fallback often locks onto the eighth-note pulse
-    limit = 165 if source == "beat_this" else 135
-    octave = -1 if bpm > limit and len(beats) >= 8 else 1 if bpm < 48 else 0
+    ts = overrides.get("time_signature")
+    beats, factor = _readable_pulse(beats, notes, beat_info, source, ts)
     # half or double time chosen by the user counts from that automatic tempo and always applies
     scale = float(overrides.get("tempo_scale") or 1)
-    octave += 1 if scale == 2 else -1 if scale == 0.5 else 0
-    for _ in range(-octave):
-        if len(beats) >= 8:
-            beats = _every_other(beats, notes, beat_info)
-    for _ in range(octave):
-        beats = np.sort(np.concatenate([beats, (beats[:-1] + beats[1:]) / 2]))
-    if octave and scale != 1:
+    if scale == 2:
+        beats = _twice(beats)
+    elif scale == 0.5 and len(beats) >= 8:
+        beats = _every_other(beats, notes, beat_info)
+    if scale != 1:
         # the tracker's bar lengths were counted at the other tempo
-        beat_info = dict(beat_info, downbeats=[], downbeat_act=beat_info.get("downbeat_act") if octave > 0 else None)
+        beat_info = dict(beat_info, downbeats=[],
+                         downbeat_act=beat_info.get("downbeat_act") if factor * scale > 1 else None)
 
     beats = extend_beats(beats, min(0.0, t_first), max(duration, t_last))
     med = float(np.median(np.diff(beats)))
     bpm = 60.0 / med
 
-    subdivision = _subdivision(beats, notes)
+    # 8th notes in threes were the tracked pulse, or the notes themselves say so
+    subdivision = "ternary" if factor * scale == 1 / 3 else _subdivision(beats, notes)
 
     # ---- meter (beats per bar) and downbeat phase ----------------------------------
     down = np.asarray(beat_info.get("downbeats", []), dtype=float)
     fps = beat_info.get("fps", 50)
     act = beat_info.get("downbeat_act")
     act = np.asarray(act, dtype=float) if act is not None else None
-    evidence = _note_evidence(beats, notes)
+    played = _standard(_note_evidence(beats, notes))
+    tracked = np.zeros(len(beats))
     if act is not None and len(act):
-        a = _activation_at(act, fps, beats)
-        s = a.std()
-        evidence = evidence * 0.35 + ((a - a.mean()) / s if s > 1e-9 else a * 0) * 1.0
+        tracked = _standard(_activation_at(act, fps, beats))
     elif len(down) >= 2:
-        is_down = np.zeros(len(beats))
         for d in down:
             j = int(np.argmin(np.abs(beats - d)))
             if abs(beats[j] - d) < 0.25 * med:
-                is_down[j] = 1.0
-        evidence = evidence * 0.35 + (is_down - is_down.mean()) / (is_down.std() + 1e-9)
+                tracked[j] = 1.0
+        tracked = _standard(tracked)
 
     # only consider the musical region
     lo = int(np.searchsorted(beats, t_first - 0.5 * med))
     hi = int(np.searchsorted(beats, t_last)) + 1
     region = np.arange(max(0, lo), min(len(beats), hi))
-    candidates = {4: 0.12, 3: 0.0, 2: -0.10}
-    if len(down) >= 3:
-        counts = []
-        for d0, d1 in zip(down[:-1], down[1:]):
-            counts.append(int(round((d1 - d0) / med)))
-        counts = [c for c in counts if 2 <= c <= 7]
-        if counts:
-            vals, freq = np.unique(counts, return_counts=True)
-            mode = int(vals[np.argmax(freq)])
-            if freq.max() >= 0.5 * len(counts):
-                candidates[mode] = candidates.get(mode, 0.0) + 0.6
-    ts = overrides.get("time_signature")
+    candidates = dict(COMPOUND_PRIOR if subdivision == "ternary" else METER_PRIOR)
+    bars = _bar_lengths(beat_info, beats)
+    for bpb in list(candidates):
+        if len(bars):
+            candidates[bpb] += METER_WEIGHTS[2] * float(np.mean(bars == bpb))
+    if len(bars):
+        lengths, count = np.unique(bars[bars > 4], return_counts=True)
+        if len(count) and lengths[np.argmax(count)] in (5, 7) and count.max() >= 0.5 * len(bars):
+            candidates[int(lengths[np.argmax(count)])] = 1.0
     if ts:
         # the user chose the meter: only look for where its bars start
         num, den = (int(x) for x in str(ts).split("/"))
@@ -294,11 +344,13 @@ def build_grid(beat_info: dict, notes: list[dict], duration: float, overrides: d
     best = None
     for bpb, prior in candidates.items():
         for phase in range(bpb):
-            sel = region[(region - phase) % bpb == 0]
-            if len(sel) == 0:
+            first = (region - phase) % bpb == 0
+            if not first.any():
                 continue
-            other = region[(region - phase) % bpb != 0]
-            score = evidence[sel].mean() - (evidence[other].mean() if len(other) else 0.0) + prior
+            score = prior
+            for weight, evidence in zip(METER_WEIGHTS, (tracked, played)):
+                score += weight * (evidence[region[first]].mean()
+                                   - (evidence[region[~first]].mean() if not first.all() else 0.0))
             if best is None or score > best[0]:
                 best = (score, bpb, phase)
     _, bpb, phase = best if best else (0, 4, 0)

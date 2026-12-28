@@ -16,7 +16,7 @@ import numpy as np
 ONSET_TOL = 0.05
 SAME_NOTE = 0.06            # the same key within this time is the same note at another level
 HFT_WEIGHT = 0.2            # levels per unit of log-odds: at most +-0.8
-ARIA_WEIGHT = 0.5
+ARIA_WEIGHT = 0.75
 
 
 def _clusters(events: list[tuple[float, float, int, int]], tol: float):

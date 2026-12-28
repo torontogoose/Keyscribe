@@ -19,7 +19,7 @@ Keyscribe ships no large model files. On first launch it downloads PyTorch 2.8 a
 | Task | Model | Size | Source | Licence |
 |---|---|---|---|---|
 | Piano isolation | BS-RoFormer SW, six stems (`BS-Rofo-SW-Fixed`) | 699 MB | [Hugging Face](https://huggingface.co/enerjazzer/BS-ROFO-SW-Fixed), with a mirror | None stated; listed elsewhere as CC BY-NC-SA 4.0 |
-| Note lengths | hFT-Transformer (MAESTRO v3) | 21 MB | [Sony](https://github.com/sony/hFT-Transformer) | Code MIT, checkpoint CC BY-NC-SA 4.0 |
+| Second opinion on doubtful notes | hFT-Transformer (MAESTRO v3) | 21 MB | [Sony](https://github.com/sony/hFT-Transformer) | Code MIT, checkpoint CC BY-NC-SA 4.0 |
 | Beats | Beat This! `final1`, `final2` | 2 × 85 MB | JKU Linz | CC BY 4.0 |
 
 ## Maximum accuracy (about 1.4 GB more)
@@ -27,7 +27,7 @@ Keyscribe ships no large model files. On first launch it downloads PyTorch 2.8 a
 | Task | Model | Size | Source | Licence |
 |---|---|---|---|---|
 | Vocal separation (2nd model) | Mel-Band RoFormer, Kim vocal checkpoint | 913 MB | [python-audio-separator](https://github.com/nomadkaraoke/python-audio-separator) | MIT |
-| Piano transcription (extra votes) | Aria-AMT `piano-medium-double-1.0` | 447 MB | [EleutherAI aria-midi](https://huggingface.co/datasets/loubb/aria-midi) | Code Apache-2.0, checkpoint CC BY-NC-SA 4.0 |
+| Third opinion on doubtful notes | Aria-AMT `piano-medium-double-1.0` | 447 MB | [EleutherAI aria-midi](https://huggingface.co/datasets/loubb/aria-midi) | Code Apache-2.0, checkpoint CC BY-NC-SA 4.0 |
 
 ## Built-in sounds
 
@@ -44,6 +44,6 @@ The **Notes** player uses a reduced Salamander Grand Piano by Alexander Holm (CC
   - Their loaders were checked against the published model configurations and parameter counts, and run with random weights.
   - In the app, both models are guarded at run time:
     - BS-RoFormer SW stems must add back up to the input. If they don't, Keyscribe falls back to HT-Demucs.
-    - Aria-AMT can only add votes to notes that Transkun's passes already found, and Keyscribe leaves it out of the vote entirely when it disagrees strongly with Transkun.
+    - Aria-AMT can only move Transkun's own certainty about a note up or down a little, and Keyscribe leaves it out entirely when it disagrees strongly with Transkun.
   - A broken download therefore can't make a sheet worse.
 - **Missing models.** If an optional model is missing or fails to load, the run continues without it, and the app shows a note saying so.
