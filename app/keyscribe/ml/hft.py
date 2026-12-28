@@ -130,15 +130,20 @@ class HFTTranscriber:
         return out["onset"][:total], out["offset"][:total], out["mpe"][:total], vel[:total]
 
     def transcribe(self, audio: np.ndarray, sr: int, progress=None) -> list[dict]:
+        return self.listen(audio, sr, progress)[0]
+
+    def listen(self, audio: np.ndarray, sr: int, progress=None) -> tuple[list[dict], np.ndarray, float]:
+        """(notes, onset probabilities [frame, key from A0], seconds per frame)."""
+        frame_s = CONFIG["feature"]["hop_sample"] / CONFIG["feature"]["sr"]
         peak = float(np.max(np.abs(audio))) if audio.size else 0.0
         if peak < 1e-4:
-            return []
+            return [], np.zeros((0, CONFIG["midi"]["num_note"]), np.float32), frame_s
         feat = self._features(audio * (0.9 / peak), sr)
         onset, offset, mpe, vel = self._posteriors(feat, progress)
         notes = posteriors_to_notes(onset, offset, mpe, vel)
         if progress:
             progress(1.0)
-        return notes
+        return notes, onset, frame_s
 
     def close(self):
         self.model = None

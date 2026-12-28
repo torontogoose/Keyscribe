@@ -289,14 +289,14 @@ def _tuning_line(info: dict) -> list[str]:
 
 def transcribe_piano(sig: np.ndarray, qp: dict, device_pref: str, reporter: Reporter,
                      mix: np.ndarray | None = None, info: dict | None = None):
-    """Run the piano transcriber(s) of the accuracy setting and merge them by note voting.
+    """Run the piano transcriber(s) of the accuracy setting and weigh the notes (ml/ensemble.py).
 
     With ``mix``, Transkun also transcribes the original mix (for ml/fusion.py).
     A recording that is clearly off concert pitch is brought to it first (ml/tuning.py); ``info``
     receives {"tuning_cents", "tuning_corrected"}.
     Returns (notes, pedals, used, mix_notes) where used lists the models that took part."""
     from . import quality
-    from .ml.ensemble import agreement, combine
+    from .ml.ensemble import agreement, weigh
     from .ml.piano import PianoTranscriber
     from .ml.runtime import free_memory, is_oom
     from .progress import Cancelled
@@ -325,6 +325,8 @@ def transcribe_piano(sig: np.ndarray, qp: dict, device_pref: str, reporter: Repo
         return items
 
     views = quality.TRANSKUN_VIEWS[:max(1, qp["transkun_views"])]
+    # one reading is enough unless other models have a say
+    levels = quality.LEVELS if qp.get("hft") or qp.get("aria") else (qp["level"],)
     cost = {"tk": 1.0, "hft": 0.7, "aria": 3.0}
     plan = (["tk"] * (len(views) + (mix is not None)) + (["hft"] if qp.get("hft") else [])
             + (["aria"] if qp.get("aria") else []))
@@ -337,23 +339,20 @@ def transcribe_piano(sig: np.ndarray, qp: dict, device_pref: str, reporter: Repo
 
     def run_transkun(dev):
         done[0] = 0.0
-        runs, ped, mix_notes = [], [], None
+        mix_notes = None
         tr = PianoTranscriber(dev)
         try:
-            for i, view in enumerate(views):
-                n, p = tr.transcribe(sig, SR, progress=sub("tk"), **view)
-                runs.append(n)
-                if i == 0:
-                    ped = p
-                done[0] += cost["tk"]
+            read = tr.transcribe(sig, SR, progress=lambda f: sub("tk")(len(views) * float(f)), views=views, levels=levels)
+            read = [read] if len(levels) == 1 else read
+            done[0] += cost["tk"] * len(views)
             if mix is not None:
-                mix_notes, _ = tr.transcribe(mix, SR, progress=sub("tk"), **views[0])
+                mix_notes, _ = tr.transcribe(mix, SR, progress=sub("tk"))
                 done[0] += cost["tk"]
         finally:
             tr.close()
-        return runs, ped, mix_notes
+        return {lv: n for lv, (n, _) in zip(levels, read)}, read[0][1], mix_notes
 
-    tk_runs, pedals, mix_notes = _with_device_fallback(run_transkun, device_pref, reporter, "piano transcription")
+    readings, pedals, mix_notes = _with_device_fallback(run_transkun, device_pref, reporter, "piano transcription")
     used = ["transkun"]
     extra = {}
     for kind, mid, name in (("hft", "piano_hft", "hFT-Transformer"), ("aria", "piano_aria", "Aria-AMT")):
@@ -369,12 +368,12 @@ def transcribe_piano(sig: np.ndarray, qp: dict, device_pref: str, reporter: Repo
                 from .ml.aria import AriaTranscriber
 
                 model = AriaTranscriber(engine.model_path(mid), device_pref)
-            extra[kind] = model.transcribe(sig, SR, progress=sub(kind))
+            extra[kind] = (model.listen if kind == "hft" else model.transcribe)(sig, SR, progress=sub(kind))
         except Cancelled:
             raise
         except Exception as exc:
             log.warning("%s failed: %s", name, exc, exc_info=not is_oom(exc))
-            reporter.warn(f"{name} could not run on this song, so it was left out of the vote."
+            reporter.warn(f"{name} could not run on this song, so it was left out."
                           + (" (not enough GPU memory)" if is_oom(exc) else ""))
         finally:
             if model is not None:
@@ -382,18 +381,18 @@ def transcribe_piano(sig: np.ndarray, qp: dict, device_pref: str, reporter: Repo
             free_memory()
         done[0] += cost[kind]
 
-    reference = tk_runs[0]
+    reference = readings[min(readings, key=lambda lv: abs(lv - qp["level"]))]
     for kind in list(extra):
         if len(reference) >= 20:
-            agree = agreement(extra[kind], reference)
+            agree = agreement(extra[kind][0] if kind == "hft" else extra[kind], reference)
             log.info("%s agreement with Transkun: %.3f", kind, agree)
             if agree < 0.4:
                 name = {"hft": "hFT-Transformer", "aria": "Aria-AMT"}[kind]
                 reporter.warn(f"{name} disagreed strongly with the other models on this song, "
-                              "so it was left out of the vote.")
+                              "so it was left out.")
                 del extra[kind]
     used += list(extra)
-    notes = combine(tk_runs, extra.get("hft"), extra.get("aria"), extra_votes=qp["preset"] == "max", pedals=pedals)
+    notes = weigh(readings, qp["level"], extra["hft"][1:] if "hft" in extra else None, extra.get("aria"))
     reporter.progress(1.0, force=True)
     return original_time(notes), original_time(pedals), used, original_time(mix_notes)
 

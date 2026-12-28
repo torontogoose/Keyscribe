@@ -2,11 +2,12 @@
 
 Fast     one model per task (the original pipeline).
 High     the piano is isolated with BS-RoFormer SW (six stems; checked against HT-Demucs), three
-         Beat This! models are averaged, three Transkun passes on shifted views must all agree on
-         a note, and note lengths come from hFT-Transformer. Extra download ~890 MB.
-Maximum  High with five Transkun passes, plus a second vocal-separation model (Mel-Band RoFormer,
-         averaged with BS-RoFormer, denser windows) and the ~110M-parameter Aria-AMT, which
-         together with hFT-Transformer can confirm notes that all but one pass found. ~1.4 GB more.
+         Beat This! models are averaged, Transkun averages three ways of listening (as recorded,
+         a semitone up, a semitone down), and hFT-Transformer helps with doubtful notes. Extra
+         download ~890 MB.
+Maximum  High with a fourth way of listening, plus a second vocal-separation model (Mel-Band
+         RoFormer, averaged with BS-RoFormer, denser windows) and the ~110M-parameter Aria-AMT as
+         another opinion on doubtful notes. ~1.4 GB more.
 """
 from __future__ import annotations
 
@@ -15,11 +16,14 @@ from . import engine
 PRESETS = ("fast", "high", "max")
 LABELS = {"fast": "Fast", "high": "High", "max": "Maximum"}
 
-# Transkun test-time views: (time shift in s, peak level). Shifting moves every 16 s segment
-# boundary, the level change gives the network a slightly different input.
-# High uses the first three, Maximum all five.
-TRANSKUN_VIEWS = [dict(shift=0.0, gain=0.9), dict(shift=2.75, gain=0.7), dict(shift=5.3, gain=0.5),
-                  dict(shift=1.4, gain=0.8), dict(shift=4.1, gain=0.6)]
+# Ways of listening that Transkun averages (ml/piano.py). High uses the first three, Maximum all.
+TRANSKUN_VIEWS = ({}, {"semitones": 1}, {"semitones": -1}, {"frame": 0.5})
+
+# How sure Transkun must be of a note. Averaging several views makes real notes and mistakes
+# easier to tell apart, so the more views, the lower it can go.
+FAST_LEVEL, HIGH_LEVEL, MAX_LEVEL = -0.5, -2.0, -2.5
+# the levels it reads at when other models help to decide; they reach a little below the above
+LEVELS = (-0.5, -1.0, -1.5, -2.0, -2.5, -3.0)
 
 # relative time each stage takes, per setting (for the progress bar)
 STAGE_WEIGHTS = {
@@ -51,6 +55,7 @@ def plan(requested: str | None, gpu: dict | None = None) -> dict:
         "vocal_overlap": 2,
         "demucs_shifts": 1,
         "transkun_views": 1,
+        "level": FAST_LEVEL,
         "hft": False,
         "aria": False,
         "beat_models": ["beats"],
@@ -60,6 +65,7 @@ def plan(requested: str | None, gpu: dict | None = None) -> dict:
     if preset in ("high", "max"):
         p["demucs_shifts"] = 2
         p["transkun_views"] = 3
+        p["level"] = HIGH_LEVEL
         p["beat_models"] += [m for m in ("beats1", "beats2") if engine.model_ready(m)]
     missing = []
     if preset in ("high", "max"):
@@ -76,7 +82,8 @@ def plan(requested: str | None, gpu: dict | None = None) -> dict:
     if preset == "max":
         p["vocal_overlap"] = 4
         p["demucs_shifts"] = 3
-        p["transkun_views"] = 5
+        p["transkun_views"] = 4
+        p["level"] = MAX_LEVEL
         if engine.model_ready("vocals_mel"):
             p["vocal_models"].append("mel")
         else:

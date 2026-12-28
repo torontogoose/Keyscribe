@@ -1,176 +1,137 @@
-"""Piano transcription accuracy benchmark.
+"""Piano transcription accuracy of the Fast, High and Maximum settings.
 
-Step 1 (slow, cached): run each transcriber variant on each condition/piece.
-    python tests/bench_piano.py run --variants tk0,tk1,tk2,hft --conds clean,room
-Step 2 (fast): score single variants and ensembles from the cache.
-    python tests/bench_piano.py score
+    python tests/bench_piano.py run [--data real|synth] [--settings fast,high] [--conds phone,band]
+                                    [--pieces test10,test11] [--seconds 32]      (slow, cached)
+    python tests/bench_piano.py score [the same options]
+
+real: MAESTRO recordings (tests/make_realbench.py). synth: rendered pieces (tests/make_bench.py).
+``run`` calls the app's own transcribe_piano on audio that is already just piano (no separation).
 """
-from devpaths import DEV, REPO  # noqa: E402,F401  (development data location)
 import argparse
 import json
 import sys
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'app'))
-
 import numpy as np
 
-BENCH = Path(f'{DEV}/testdata/bench')
-CACHE = Path(f'{DEV}/bench_cache')
-HFT_CKPT = Path(f'{DEV}/models_extra/checkpoint/MAESTRO-V3/model_016_003.pkl')
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
+from devpaths import DEV  # noqa: E402
 
-# Transkun test-time-augmentation views
-TK_VIEWS = {
-    'tk0': dict(),
-    'tk1': dict(shift=2.75, gain=0.7),
-    'tk2': dict(shift=5.3, gain=0.5),
-    'tk3': dict(shift=1.4, gain=0.8),
-    'tk4': dict(shift=4.1, gain=0.6),
-}
-
-
-def pieces():
-    return list(json.load(open(BENCH / 'truth.json')).keys())
-
-
-def run(variants, conds, names):
-    from keyscribe.audio_io import load_audio
-
-    models = {}
-    for v in variants:
-        for c in conds:
-            for n in names:
-                out = CACHE / v / c / f'{n}.json'
-                if out.exists():
-                    continue
-                if v.startswith('tk') and 'tk' not in models:
-                    from keyscribe.ml.piano import PianoTranscriber
-                    models['tk'] = PianoTranscriber('cpu')
-                if v == 'hft' and 'hft' not in models:
-                    from keyscribe.ml.hft import HFTTranscriber
-                    models['hft'] = HFTTranscriber(HFT_CKPT, 'cpu')
-                audio = load_audio(BENCH / c / f'{n}.wav')
-                t0 = time.time()
-                if v.startswith('tk'):
-                    notes, _ = models['tk'].transcribe(audio, 44100, **TK_VIEWS[v])
-                else:
-                    notes = models['hft'].transcribe(audio, 44100)
-                out.parent.mkdir(parents=True, exist_ok=True)
-                out.write_text(json.dumps(notes))
-                print(v, c, n, len(notes), f'{time.time() - t0:.1f}s', flush=True)
+CACHE = DEV / "bench_cache" / "piano"
+CONDS = {"real": "clean,phone,eq,band", "synth": "clean,timgm,room,bleed,heavy"}
 
 
 def score_notes(ref, est):
+    """Precision, recall and F1 of the note starts (50 ms), and F1 with the note ends as well."""
     import mir_eval
-    import pretty_midi
 
     def arr(ns):
         if not ns:
             return np.zeros((0, 2)), np.zeros(0)
-        return (np.array([[n['start'], max(n['end'], n['start'] + 0.01)] for n in ns]),
-                np.array([pretty_midi.note_number_to_hz(n['pitch']) for n in ns]))
+        return (np.array([[n["start"], max(n["end"], n["start"] + 0.01)] for n in ns]),
+                np.array([440 * 2 ** ((n["pitch"] - 69) / 12) for n in ns]))
 
     ri, rp = arr(ref)
     ei, ep = arr(est)
     p, r, f, _ = mir_eval.transcription.precision_recall_f1_overlap(ri, rp, ei, ep, offset_ratio=None)
-    _, _, f_off, _ = mir_eval.transcription.precision_recall_f1_overlap(ri, rp, ei, ep)
-    return p, r, f, f_off
+    return p, r, f, mir_eval.transcription.precision_recall_f1_overlap(ri, rp, ei, ep)[2]
 
 
-def load_cache(v, c, n):
-    p = CACHE / v / c / f'{n}.json'
-    return json.loads(p.read_text()) if p.exists() else None
+class Data:
+    def __init__(self, kind, seconds):
+        self.kind, self.seconds = kind, seconds
+        self.root = DEV / "testdata" / ("real" if kind == "real" else "bench")
+
+    def pieces(self):
+        if self.kind == "real":
+            return sorted(p.parent.name for p in self.root.glob("test*/truth.json"))
+        return list(json.loads((self.root / "truth.json").read_text()))
+
+    def audio(self, piece, cond):
+        from keyscribe.audio_io import load_audio
+
+        x = load_audio(self.root / piece / f"{cond}.flac" if self.kind == "real" else self.root / cond / f"{piece}.wav")
+        return x[:, :int(self.seconds * 44100)] if self.seconds else x
+
+    def truth(self, piece):
+        if self.kind == "real":
+            return self.trim(json.loads((self.root / piece / "truth.json").read_text())["notes"])
+        from benchutil import one_key_once
+
+        return one_key_once(json.loads((self.root / "truth.json").read_text())[piece]["notes"])
+
+    def trim(self, notes):
+        """The clips start and stop mid-piece: leave out notes cut by the edges."""
+        if self.kind != "real":
+            return notes
+        return [n for n in notes if 0.1 < n["start"] < (self.seconds or 50.0) - 0.3]
 
 
-def score(conds, names, combos):
-    from keyscribe.ml.ensemble import vote
+def settings_for(name):
+    """The app's plan with the models the development folder has (hFT-Transformer)."""
+    from keyscribe import engine, quality
 
-    from benchutil import one_key_once
+    hft = DEV / "models_extra" / "checkpoint" / "MAESTRO-V3" / "model_016_003.pkl"
+    find = engine.model_path
+    engine.model_path = lambda m: hft if m == "piano_hft" else find(m)
+    engine.model_ready = lambda m: m == "piano_hft" and hft.exists()
+    return quality.plan(name)
 
-    truth = json.load(open(BENCH / 'truth.json'))
-    for t in truth.values():
-        t['notes'] = one_key_once(t['notes'])
-    rows = []
-    for label, spec in combos:
-        per = {}
-        for c in conds:
-            tot = []
-            for n in names:
-                if 'combine' in spec:
-                    from keyscribe.ml.ensemble import combine
-                    tks = [load_cache(v, c, n) for v in (('tk0', 'tk1', 'tk2') if spec['combine'] == 'high'
-                                                         else ('tk0', 'tk1', 'tk2', 'tk3', 'tk4'))]
-                    h = load_cache('hft', c, n)
-                    if any(x is None for x in tks + [h]):
-                        break
-                    est = combine(tks, hft=h, extra_votes=spec['combine'] == 'max')
-                    tot.append(score_notes(truth[n]['notes'], est))
+
+def run(data, settings, conds, pieces):
+    from keyscribe.pipeline import transcribe_piano
+    from keyscribe.progress import Reporter
+
+    class Quiet(Reporter):
+        def emit(self, ev):
+            if ev.get("type") == "warning":
+                print("warning:", ev["message"], flush=True)
+
+    for name in settings:
+        qp = settings_for(name)
+        for cond in conds:
+            for piece in pieces:
+                out = CACHE / data.kind / name / f"{piece}_{cond}.json"
+                if out.exists():
                     continue
-                srcs = [(load_cache(v, c, n), w) for v, w in spec['sources']]
-                if any(s is None for s, _ in srcs):
-                    break
-                if len(srcs) == 1:
-                    est = srcs[0][0]
-                else:
-                    est = vote([s for s, _ in srcs], weights=[w for _, w in srcs], threshold=spec['thr'],
-                               timing=spec.get('timing', 0), offsets=spec.get('offsets'))
-                tot.append(score_notes(truth[n]['notes'], est))
-            else:
-                per[c] = np.mean(tot, axis=0)
-        if per:
-            rows.append((label, per))
-    head = f"{'combo':34s}" + ''.join(f'{c:>22s}' for c in conds)
-    print(head)
-    print(f"{'':34s}" + ''.join(f'{"P   R   F  F+off":>22s}' for _ in conds))
-    for label, per in rows:
-        line = f'{label:34s}'
-        for c in conds:
-            if c in per:
-                p, r, f, fo = per[c]
-                line += f'   {p*100:4.1f} {r*100:4.1f} {f*100:4.1f} {fo*100:4.1f}'
-            else:
-                line += f"{'-':>22s}"
-        print(line)
+                t = time.time()
+                notes, pedals, used, _ = transcribe_piano(data.audio(piece, cond), qp, "cpu", Quiet())
+                out.parent.mkdir(parents=True, exist_ok=True)
+                out.write_text(json.dumps(notes))
+                print(name, piece, cond, len(notes), "+".join(used), f"{time.time() - t:.0f} s", flush=True)
 
 
-COMBOS = [
-    ('Transkun (Fast)', dict(sources=[('tk0', 1)])),
-    ('Transkun view 1', dict(sources=[('tk1', 1)])),
-    ('Transkun view 2', dict(sources=[('tk2', 1)])),
-    ('hFT-Transformer', dict(sources=[('hft', 1)])),
-    ('R1 TK 2-of-3', dict(sources=[('tk0', 1), ('tk1', 1), ('tk2', 1)], thr=2)),
-    ('R1b TK 3-of-3', dict(sources=[('tk0', 1), ('tk1', 1), ('tk2', 1)], thr=3)),
-    ('R1c TK any-of-3', dict(sources=[('tk0', 1), ('tk1', 1), ('tk2', 1)], thr=1)),
-    ('R2 TK2/3 | TK1+hFT', dict(sources=[('tk0', .5), ('tk1', .5), ('tk2', .5), ('hft', .9)], thr=1.0)),
-    ('R3 TK3/3 | TK2+hFT', dict(sources=[('tk0', 1/3), ('tk1', 1/3), ('tk2', 1/3), ('hft', .5)], thr=1.0)),
-    ('R4 tk0 & hFT', dict(sources=[('tk0', 1), ('hft', 1)], thr=2)),
-    ('R5 tk0 | hFT', dict(sources=[('tk0', 1), ('hft', 1)], thr=1)),
-    ('R6 TK2/3 | hFT+TK1 (hft timing)', dict(sources=[('tk0', .5), ('tk1', .5), ('tk2', .5), ('hft', .9)], thr=1.0, timing=3)),
-    ('R2o R2 + hFT offsets', dict(sources=[('tk0', .5), ('tk1', .5), ('tk2', .5), ('hft', .9)], thr=1.0, offsets=3)),
-    ('R4o tk0 | hFT-confirmed offsets', dict(sources=[('tk0', 1), ('hft', 0.5)], thr=1.0, offsets=1)),
-    ('TK 5-of-5', dict(sources=[('tk0', 1), ('tk1', 1), ('tk2', 1), ('tk3', 1), ('tk4', 1)], thr=5)),
-    ('TK 4-of-5', dict(sources=[('tk0', 1), ('tk1', 1), ('tk2', 1), ('tk3', 1), ('tk4', 1)], thr=4)),
-    ('TK 3-of-5', dict(sources=[('tk0', 1), ('tk1', 1), ('tk2', 1), ('tk3', 1), ('tk4', 1)], thr=3)),
-    ('HIGH = TK3/3 + hFT offsets', dict(combine='high')),
-    ('MAX w/o Aria = TK5/5 + hFT offsets', dict(combine='max')),
-]
+def score(data, settings, conds, pieces):
+    print(f"{'':8s}" + "".join(f"{c:>25s}" for c in conds) + f"{'all':>25s}")
+    print(f"{'':8s}" + f"{'P    R    F  F+end':>25s}" * (len(conds) + 1))
+    for name in settings:
+        rows, line = [], f"{name:8s}"
+        for cond in conds:
+            files = [(p, CACHE / data.kind / name / f"{p}_{cond}.json") for p in pieces]
+            got = [score_notes(data.truth(p), data.trim(json.loads(f.read_text()))) for p, f in files if f.exists()]
+            if got:
+                rows.append(100 * np.mean(got, axis=0))
+                line += "      %4.1f %4.1f %4.1f %4.1f" % tuple(rows[-1])
+            else:
+                line += f"{'-':>25s}"
+        print(line + ("      %4.1f %4.1f %4.1f %4.1f" % tuple(np.mean(rows, axis=0)) if rows else ""))
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['run', 'score'])
-    ap.add_argument('--variants', default='tk0,tk1,tk2,hft')
-    ap.add_argument('--conds', default='clean,timgm,room,bleed,heavy')
-    ap.add_argument('--pieces', default='')
+    ap.add_argument("cmd", choices=["run", "score"])
+    ap.add_argument("--data", choices=["real", "synth"], default="real")
+    ap.add_argument("--settings", default="fast,high,max")
+    ap.add_argument("--conds", default="")
+    ap.add_argument("--pieces", default="")
+    ap.add_argument("--seconds", type=float, default=0)
     a = ap.parse_args()
-    names = a.pieces.split(',') if a.pieces else pieces()
-    conds = a.conds.split(',')
-    if a.cmd == 'run':
-        run(a.variants.split(','), conds, names)
-    else:
-        score(conds, names, COMBOS)
+    data = Data(a.data, a.seconds)
+    args = (data, a.settings.split(","), (a.conds or CONDS[a.data]).split(","),
+            a.pieces.split(",") if a.pieces else data.pieces())
+    (run if a.cmd == "run" else score)(*args)
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

@@ -62,16 +62,16 @@ def cached(name, key, fn):
 
 
 # ---------------------------------------------------------------- prepare
-def prepare(names, views=3):
+def prepare(names):
     """Piece by piece, so the first pieces can be scored while the rest are still running."""
     for name in names:
-        prepare_one([name], views)
+        prepare_one([name])
 
 
-def prepare_one(names, views=3):
+def prepare_one(names):
     from keyscribe.ml.separation import VocalSeparator
     from keyscribe.ml.piano import PianoTranscriber
-    from keyscribe.quality import TRANSKUN_VIEWS
+    from keyscribe.quality import HIGH_LEVEL, LEVELS, TRANSKUN_VIEWS
 
     for name in names:
         d = CACHE / name
@@ -91,24 +91,28 @@ def prepare_one(names, views=3):
         sigs = {'piano': BENCH / name / 'piano.wav', 'mix': BENCH / name / 'mix.wav', 'accomp': d / 'accomp.flac',
                 'partial': None}
         for src, path in sigs.items():
-            nv = views if src == 'accomp' else 1
-            for v in range(nv):
-                key = f'tk_{src}' + (f'_v{v}' if v else '')
-
-                def sig(src=src, path=path):
-                    if src == 'partial':   # the voice turned down by 8 dB instead of removed
-                        return load(BENCH / name / 'mix.wav') - PARTIAL * load(d / 'vocals.flac')
-                    return load(path)
-                cached(name, key, lambda: dict(zip(('notes', 'pedals'), tr.transcribe(sig(), SR, **TRANSKUN_VIEWS[v]))))
+            def sig(src=src, path=path):
+                if src == 'partial':   # the voice turned down by 8 dB instead of removed
+                    return load(BENCH / name / 'mix.wav') - PARTIAL * load(d / 'vocals.flac')
+                return load(path)
+            cached(name, f'tk_{src}', lambda: dict(zip(('notes', 'pedals'), tr.transcribe(sig(), SR))))
     tr.close()
     if HFT.exists():
         from keyscribe.ml.hft import HFTTranscriber
 
+        from keyscribe.ml.ensemble import weigh
+
         h = HFTTranscriber(HFT, 'cpu')
+        tr = PianoTranscriber('cpu')
+
+        def high(name):
+            x = load(CACHE / name / 'accomp.flac')
+            read = tr.transcribe(x, SR, views=TRANSKUN_VIEWS[:3], levels=LEVELS)
+            return weigh({lv: n for lv, (n, _) in zip(LEVELS, read)}, HIGH_LEVEL, h.listen(x, SR)[1:])
+
         for name in names:
-            for src in ('accomp', 'mix'):
-                path = CACHE / name / 'accomp.flac' if src == 'accomp' else BENCH / name / 'mix.wav'
-                cached(name, f'hft_{src}', lambda: h.transcribe(load(path), SR))
+            cached(name, 'high_accomp', lambda: high(name))
+        tr.close()
         h.close()
     from keyscribe.ml.melody import track_pitch
 
@@ -178,10 +182,7 @@ def mix_only(name):
 
 @method
 def high(name):
-    from keyscribe.ml.ensemble import combine
-
-    runs = [r['notes'] for r in (get(name, k) for k in ('tk_accomp', 'tk_accomp_v1', 'tk_accomp_v2')) if r]
-    return combine(runs, get(name, 'hft_accomp'), None, pedals=get(name, 'tk_accomp')['pedals'])
+    return get(name, 'high_accomp')
 
 
 _EV = {}
@@ -206,15 +207,6 @@ def fused(name):
 
     return fuse(fast(name), mix_only(name), pitch_track(name)['f0'], evidence(name, 'mix'), FUSE_PARAMS,
                 ev_acc=evidence(name, 'accomp'))
-
-
-@method
-def high_nopedal(name):
-    """High as in 1.2: note ends from hFT-Transformer even while the pedal is down."""
-    from keyscribe.ml.ensemble import combine
-
-    runs = [r['notes'] for r in (get(name, k) for k in ('tk_accomp', 'tk_accomp_v1', 'tk_accomp_v2')) if r]
-    return combine(runs, get(name, 'hft_accomp'), None)
 
 
 @method
@@ -458,8 +450,7 @@ def main():
             analyze(names, m)
         return
     if cmd == 'prepare':
-        views = int(next((a.split('=')[1] for a in rest if a.startswith('--views=')), 3))
-        prepare(names, views)
+        prepare(names)
     else:
         ms = [a for a in rest if a in METHODS] or ['clean', 'fast', 'mix_only', 'fused']
         score(names, ms)

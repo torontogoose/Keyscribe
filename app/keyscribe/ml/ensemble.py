@@ -1,4 +1,7 @@
-"""Note-level voting between several transcriptions of the same audio.
+"""Combining piano transcriptions of the same audio.
+
+``weigh`` is what the app uses: Transkun's own certainty about each note, adjusted by what the
+other models heard. ``vote`` is plain note voting (used to measure agreement).
 
 Each source is a list of notes {start, end, pitch, velocity}. Notes of the same pitch whose onsets
 fall within ``tol`` seconds of each other are treated as one candidate (at most one note per
@@ -11,6 +14,9 @@ from __future__ import annotations
 import numpy as np
 
 ONSET_TOL = 0.05
+SAME_NOTE = 0.06            # the same key within this time is the same note at another level
+HFT_WEIGHT = 0.2            # levels per unit of log-odds: at most +-0.8
+ARIA_WEIGHT = 0.5
 
 
 def _clusters(events: list[tuple[float, float, int, int]], tol: float):
@@ -93,51 +99,47 @@ def agreement(a: list[dict], b: list[dict], tol: float = ONSET_TOL) -> float:
     return 2 * matched / (len(a) + len(b))
 
 
-def pedal_down(pedals: list[dict] | None):
-    """A test 'is the sustain pedal down at time t?' from Transkun's pedal events."""
-    spans = sorted((p["start"], p["end"]) for p in (pedals or []) if p.get("kind", "sustain") == "sustain")
-    starts = np.array([a for a, _ in spans]) if spans else np.zeros(0)
-    ends = np.array([b for _, b in spans]) if spans else np.zeros(0)
-
-    def down(t: float) -> bool:
-        if not len(starts):
-            return False
-        i = np.searchsorted(starts, t + 0.05) - 1
-        return bool(i >= 0 and ends[i] >= t - 0.05)
-    return down
+def _onset_support(note: dict, onsets: np.ndarray, frame_s: float) -> float:
+    """hFT-Transformer's log-odds (limited to +-4) that this key is struck around this time."""
+    k = int(round(note["start"] / frame_s))
+    near = onsets[max(0, k - 3):k + 4, note["pitch"] - 21] if k < len(onsets) else ()
+    p = float(near.max()) if len(near) else 0.0
+    return float(np.clip(np.log((p + 1e-3) / (1.0 - p + 1e-3)), -4.0, 4.0))
 
 
-def combine(tk_runs: list[list[dict]], hft: list[dict] | None = None, aria: list[dict] | None = None,
-            extra_votes: bool = False, pedals: list[dict] | None = None) -> list[dict]:
-    """Merge the transcriptions of one accuracy setting.
+def weigh(readings: dict[float, list[dict]], threshold: float, hft: tuple[np.ndarray, float] | None = None,
+          aria: list[dict] | None = None) -> list[dict]:
+    """Final notes from Transkun's readings at several levels (ml/piano.py) and the other models.
 
-    tk_runs are Transkun passes on slightly different views of the audio (the first is the plain
-    pass). Each pass carries 1/k of a vote; hFT-Transformer and Aria-AMT carry half a pass's vote
-    each when ``extra_votes`` is set (Maximum), otherwise none (High). A note needs one full vote:
-      - found by every Transkun pass (unanimity removed most false notes in our tests), or
-      - found by all but one pass and confirmed by both other models.
-    So Maximum keeps everything High keeps and only adds notes three models agree on.
-    Onsets come from the plain Transkun pass; note ends come from hFT-Transformer whenever it
-    found the note (its offsets matched the true note lengths far better in our tests), except
-    while the sustain pedal is down: hFT was trained to end notes where the pedal lifts, Transkun
-    where the key is let go, and a sheet notates the key (the pedal has its own marks).
+    readings maps a level to the notes Transkun finds there. The highest level at which a note
+    appears says how sure Transkun is of it. The other models move that level up or down a little:
+    ``hft`` is (onset probabilities [frame, key], seconds per frame), ``aria`` a list of notes.
+    Notes that end up at or above ``threshold`` are kept, so a second model can confirm a note
+    Transkun is unsure about or reject one it only just believes in, but never overrule it.
+    Times, lengths and velocities are always Transkun's.
     """
-    k = len(tk_runs)
-    if k == 1 and hft is None and aria is None:
-        return [dict(n) for n in tk_runs[0]]
-    sources = list(tk_runs)
-    weights = [1.0 / k] * k
-    offsets = None
-    for extra in (hft, aria):
-        if extra is None:
-            continue
-        sources.append(extra)
-        weights.append(0.5 / k if extra_votes else 0.0)
-        if extra is hft:
-            offsets = len(sources) - 1
-    down = pedal_down(pedals)
-
-    def keep_end(start, tk_end, hft_end):
-        return hft_end > tk_end + 0.05 and down(hft_end)
-
-    return vote(sources, weights=weights, threshold=1.0 - 1e-6, timing=0, offsets=offsets, keep_end=keep_end)
+    heard: dict[int, list[float]] = {}
+    for n in aria or ():
+        heard.setdefault(int(n["pitch"]), []).append(float(n["start"]))
+    seen: dict[int, list[float]] = {}
+    out = []
+    for level in sorted(readings, reverse=True):
+        for n in readings[level]:
+            at = seen.setdefault(int(n["pitch"]), [])
+            if any(abs(n["start"] - t) < SAME_NOTE for t in at):
+                continue            # already judged at a higher level
+            at.append(n["start"])
+            sure = level
+            if hft is not None:
+                sure += HFT_WEIGHT * _onset_support(n, *hft)
+            if aria is not None:
+                found = any(abs(n["start"] - t) <= ONSET_TOL for t in heard.get(int(n["pitch"]), ()))
+                sure += ARIA_WEIGHT if found else -ARIA_WEIGHT
+            if sure + 1e-9 >= threshold:
+                out.append(dict(n))
+    out.sort(key=lambda n: (n["pitch"], n["start"]))
+    for a, b in zip(out, out[1:]):      # one key sounds once at a time
+        if a["pitch"] == b["pitch"] and a["end"] > b["start"]:
+            a["end"] = max(a["start"] + 0.02, b["start"])
+    out.sort(key=lambda n: (n["start"], n["pitch"]))
+    return out

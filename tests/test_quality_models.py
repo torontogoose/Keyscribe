@@ -59,7 +59,7 @@ expect(len(notes) == 2 and notes[0]['pitch'] == 60 and abs(notes[0]['end'] - 15 
        and abs(notes[1]['end'] - 26 * hop) < 0.01 and notes[0]['start'] < 5 * hop, f'hFT note decoding {notes}')
 
 # 3. voting ------------------------------------------------------------------------------------
-from keyscribe.ml.ensemble import agreement, combine, vote
+from keyscribe.ml.ensemble import agreement, vote, weigh
 
 rng = np.random.default_rng(0)
 truth = [{'start': float(t), 'end': float(t) + 0.4, 'pitch': int(p), 'velocity': 64}
@@ -78,24 +78,24 @@ runs = [noisy(0.05, 0.05, 0.01, s) for s in range(3)]
 merged = vote(runs, threshold=2)
 expect(agreement(merged, truth) > max(agreement(r, truth) for r in runs), 'majority vote beats each noisy run')
 expect(agreement(truth, truth) == 1.0 and agreement(truth, []) == 0.0, 'agreement bounds')
-expect(len(combine([truth])) == len(truth), 'single run passes through unchanged')
-# views of one model miss the same hard notes but hallucinate different ones
-def view(seed):
-    r = np.random.default_rng(seed)
-    keep = [dict(n, start=n['start'] + r.normal(0, 0.005)) for i, n in enumerate(truth) if i % 25]
-    return keep + [{'start': float(r.uniform(0, 60)), 'end': 99.0, 'pitch': int(r.integers(30, 90)), 'velocity': 30}
-                   for _ in range(15)]
+
+# Transkun's levels weighed with the other models: C4 certain, E4 doubtful, G4 very doubtful
+def note(pitch, start=1.0, end=2.0):
+    return {'start': start, 'end': end, 'pitch': pitch, 'velocity': 64}
 
 
-views = [view(s) for s in range(3)]
-h = [dict(n, end=n['end'] + 0.0) for n in truth]
-c = combine(views, hft=h)
-expect(agreement(c, truth) > agreement(views[0], truth), 'High: unanimous views beat a single pass')
-ends = {(n['pitch'], round(n['start'], 1)): n['end'] for n in truth}
-expect(all(abs(n['end'] - ends.get((n['pitch'], round(n['start'], 1)), n['end'])) < 1e-9 for n in c[:50]),
-       'High: note ends come from hFT')
-cm = combine(views, hft=h, aria=h, extra_votes=True)
-expect(len(cm) >= len(c), 'Maximum keeps everything High keeps')
+readings = {-0.5: [note(60)], -2.0: [note(60), note(64)], -2.5: [note(60, start=1.03), note(64), note(67)]}
+expect([n['pitch'] for n in weigh(readings, -2.0)] == [60, 64], 'without other models the threshold decides')
+prob = np.full((200, 88), 1e-4, np.float32)
+expect([n['pitch'] for n in weigh(readings, -2.0, (prob, hop))] == [60],
+       'a doubtful note hFT does not hear is dropped, a certain one stays')
+prob[62, 67 - 21] = prob[62, 64 - 21] = 0.99
+got = weigh(readings, -2.0, (prob, hop))
+expect([n['pitch'] for n in got] == [60, 64, 67], 'a very doubtful note hFT hears clearly is kept')
+expect(got[0]['start'] == 1.0 and all(n['end'] == 2.0 for n in got), "times and lengths are Transkun's")
+expect([n['pitch'] for n in weigh(readings, -2.0, None, [note(60), note(67)])] == [60, 67], 'Aria-AMT moves notes both ways')
+expect(len(weigh({-2.0: [note(60, 1.0, 3.0), note(60, 1.5, 3.0)]}, -2.0)) == 2
+       and weigh({-2.0: [note(60, 1.0, 3.0), note(60, 1.5, 3.0)]}, -2.0)[0]['end'] == 1.5, 'one key never overlaps itself')
 same = [n for n in merged if n['pitch'] == merged[0]['pitch']]
 expect(all(a['end'] <= b['start'] + 1e-9 for a, b in zip(same, same[1:])), 'merged notes never overlap per pitch')
 
